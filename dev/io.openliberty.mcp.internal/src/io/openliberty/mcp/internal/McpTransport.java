@@ -25,6 +25,7 @@ import com.ibm.websphere.ras.annotation.Trivial;
 import com.ibm.ws.runtime.metadata.ComponentMetaData;
 import com.ibm.ws.threadContext.ComponentMetaDataAccessorImpl;
 
+import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpResponseException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
 import io.openliberty.mcp.internal.requests.McpOperationRequest;
@@ -172,29 +173,31 @@ public class McpTransport {
      * responded to, including with error responses. If the current request is a notification,
      * no JSON-RPC error body is sent and the response is an empty 202 Accepted.
      * <p>
-     * If the exception specifies an HTTP status code (see {@link JSONRPCException#hasStatusCode()}), the message
-     * is being rejected at the HTTP level and the response is sent with that status and the JSON-RPC error body.
-     * For example a header mismatch means the server cannot accept the message, so the MCP Streamable HTTP
-     * specification requires it to be rejected with HTTP 400. When that message is a notification, the
-     * specification allows the body to be a JSON-RPC error response which has no id.
+     * If the exception is an {@link HttpAwareJSONRPCException}, the message is being rejected at the HTTP level
+     * and the response is sent with the exception's status and the JSON-RPC error body. For example a header
+     * mismatch means the server cannot accept the message, so the MCP Streamable HTTP specification requires it
+     * to be rejected with HTTP 400. When that message is a notification, the specification allows the body to be
+     * a JSON-RPC error response which has no id.
      *
      * @param e The JSONRPCException to be included in the error response.
      */
     public void sendJsonRpcException(JSONRPCException e) {
-        // JSON-RPC notifications must not receive a response, unless the server is rejecting the
-        // notification with an HTTP error status.
-        if (requestId == null && !e.hasStatusCode()) {
+        if (e instanceof HttpAwareJSONRPCException h) {
+            res.setStatus(h.getStatusCode());
+            writeJsonRpcErrorResponse(e);
+        } else if (requestId != null) {
+            writeJsonRpcErrorResponse(e);
+        } else {
+            // JSON-RPC notifications must not receive a response
             if (TraceComponent.isAnyTracingEnabled() && tc.isEventEnabled()) {
                 Tr.event(tc, "Ignoring JSONRPCException for notification (no id): " + e.getMessage(), e);
             }
             sendEmptyResponse();
-            return;
         }
-        McpResponse mcpResponse = new McpErrorResponse(requestId, e);
+    }
 
-        if (e.hasStatusCode()) {
-            res.setStatus(e.getStatusCode());
-        }
+    private void writeJsonRpcErrorResponse(JSONRPCException e) {
+        McpResponse mcpResponse = new McpErrorResponse(requestId, e);
         res.setContentType("application/json");
         jsonb.toJson(mcpResponse, writer);
     }

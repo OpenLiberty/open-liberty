@@ -13,6 +13,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -23,12 +24,14 @@ import org.mcpjava.server.ImplementationInfo;
 import com.ibm.websphere.ras.Tr;
 import com.ibm.websphere.ras.TraceComponent;
 import com.ibm.ws.ffdc.annotation.FFDCIgnore;
+import com.ibm.ws.kernel.productinfo.ProductInfo;
 
 import io.openliberty.mcp.internal.HeaderValidation;
 import io.openliberty.mcp.internal.McpInternal;
 import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.config.McpConfig;
+import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpResponseException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
@@ -128,7 +131,7 @@ public class McpOperationRequestParser {
             method = null;
         }
 
-        return new McpOperationPartialRequest(acceptHeader, protocolVersion, protocolVersionHeader != null, sessionId, jsonRpcRequest, parseException, requestId, method);
+        return new McpOperationPartialRequest(acceptHeader, protocolVersionHeader, protocolVersion, sessionId, jsonRpcRequest, parseException, requestId, method);
     }
 
     /**
@@ -261,7 +264,7 @@ public class McpOperationRequestParser {
             throw new HttpResponseException(HttpServletResponse.SC_NOT_ACCEPTABLE);
         }
 
-        if (partialReq.protocolVersionHeaderPresent()) {
+        if (partialReq.protocolVersionHeader() != null) {
             validateProtocolVersion(partialReq);
         }
 
@@ -271,7 +274,7 @@ public class McpOperationRequestParser {
 
         // If there's no header, it could be a pre-init request, so defer checking the protocol version until
         // we know which method is being called.
-        if (!partialReq.protocolVersionHeaderPresent()) {
+        if (partialReq.protocolVersionHeader() == null) {
             if (partialReq.method() == null || !partialReq.method().isPreInit()) {
                 validateProtocolVersion(partialReq);
             }
@@ -380,8 +383,8 @@ public class McpOperationRequestParser {
      * Creates the error for a request whose {@code _meta} is not valid for its protocol version. The message is
      * rejected at the HTTP level, so it has HTTP status 400.
      */
-    private static JSONRPCException invalidMetaParams(String message) {
-        return new JSONRPCException(JSONRPCErrorCode.INVALID_PARAMS, List.of(message), HttpServletResponse.SC_BAD_REQUEST);
+    private static HttpAwareJSONRPCException invalidMetaParams(String message) {
+        return new HttpAwareJSONRPCException(JSONRPCErrorCode.INVALID_PARAMS, List.of(message), HttpServletResponse.SC_BAD_REQUEST);
     }
 
     /**
@@ -403,7 +406,23 @@ public class McpOperationRequestParser {
      */
     private void validateProtocolVersion(McpOperationPartialRequest partialReq) {
         if (partialReq.protocolVersion() == null) {
-            throw unsupportedProtocolVersion();
+            throw unsupportedProtocolVersion(partialReq);
+        }
+    }
+
+    private RuntimeException unsupportedProtocolVersion(McpOperationPartialRequest partialReq) {
+        if (ProductInfo.getBetaEdition()) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("supported", config.acceptedProtocolVersions().stream()
+                                        .map(McpProtocolVersion::getVersion)
+                                        .toList());
+            String requested = partialReq.protocolVersionHeader() != null
+                            ? partialReq.protocolVersionHeader()
+                            : McpProtocolVersion.V_2025_03_26.getVersion();
+            data.put("requested", requested);
+            return new HttpAwareJSONRPCException(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION, data, HttpServletResponse.SC_BAD_REQUEST);
+        } else {
+            return unsupportedProtocolVersion();
         }
     }
 

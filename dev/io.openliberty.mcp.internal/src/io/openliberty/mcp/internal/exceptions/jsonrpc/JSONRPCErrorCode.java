@@ -23,7 +23,9 @@ public enum JSONRPCErrorCode {
     INVALID_PARAMS(-32602, "Invalid params"),
     INTERNAL_ERROR(-32603, "Internal error"),
     // error code from the MCP specification (2026-07-28), Streamable HTTP transport, Server Validation
-    HEADER_MISMATCH(-32020, "Header mismatch");
+    HEADER_MISMATCH(-32020, "Header mismatch"),
+    // error code from the MCP specification (2026-07-28), Versioning, Protocol Version Negotiation
+    UNSUPPORTED_PROTOCOL_VERSION(-32022, "Unsupported protocol version");
 
     private int code;
     private String message;
