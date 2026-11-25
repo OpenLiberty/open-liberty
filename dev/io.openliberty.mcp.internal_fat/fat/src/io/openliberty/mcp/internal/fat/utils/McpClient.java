@@ -23,6 +23,7 @@ import static org.junit.Assert.assertThat;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
@@ -74,6 +75,8 @@ import componenttest.topology.impl.LibertyServer;
  * {@link #callTool(McpRequest)} — build a request separately from sending it, e.g. to
  * know its id before the response arrives. {@code request} is the one place that fills
  * in the JSON-RPC envelope and allocates request ids, for every method.</li>
+ * <li>{@link #initializeParams()} — build the {@code params} of an
+ * {@code initialize} request, for {@code client.request("initialize", initializeParams())}.</li>
  * <li>{@link #call(McpRequest)} / {@link #call(String)} — send any request and return a
  * {@link JsonRpcResponse} to assert on with {@link JsonRpcResponseMatcher}.
  * {@code call(String)} accepts a malformed body.</li>
@@ -294,23 +297,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         // Clear any stale session ID so it is not sent on the initialize request.
         sessionId = null;
 
-        McpRequest request = request("initialize", new JSONObject("""
-                        {
-                          "protocolVersion": "2025-11-25",
-                          "capabilities": {
-                            "roots": {
-                              "listChanged": true
-                            },
-                            "sampling": {},
-                            "elicitation": {}
-                          },
-                          "clientInfo": {
-                            "name": "fat-test-client",
-                            "title": "FAT Test Client",
-                            "version": "1.0.0"
-                          }
-                        }
-                        """));
+        McpRequest request = request("initialize", initializeParams());
 
         HttpResponse<String> response = post(getMcpUrl(), request.toString());
 
@@ -577,6 +564,33 @@ public class McpClient extends ExternalResource implements AutoCloseable {
     }
 
     /**
+     * Builds the default {@code params} of an {@code initialize} request for the latest GA protocol
+     * version, with the default client capabilities and client info. Individual tests can update or
+     * remove keys before sending the request. Pass the result to {@link #request(String, JSONObject)}.
+     */
+    public static JSONObject initializeParams() {
+        try {
+            return new JSONObject()
+                                   .put("protocolVersion", VALUE_MCP_PROTOCOL_VERSION)
+                                   .put("capabilities", new JSONObject("""
+                                                   {
+                                                     "roots": {
+                                                       "listChanged": true
+                                                     },
+                                                     "sampling": {},
+                                                     "elicitation": {}
+                                                   }
+                                                   """))
+                                   .put("clientInfo", new JSONObject()
+                                                                      .put("name", "fat-test-client")
+                                                                      .put("title", "FAT Test Client")
+                                                                      .put("version", "1.0.0"));
+        } catch (JSONException e) {
+            throw new IllegalArgumentException("Could not build the default initialize params", e);
+        }
+    }
+
+    /**
      * Builds, without sending it, a JSON-RPC request for any method. This is the single place
      * where the JSON-RPC envelope ({@code jsonrpc}, {@code id}, {@code method}, {@code params})
      * is filled in for requests built by this client, and where request ids are allocated: each
@@ -681,7 +695,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      */
     private static <T extends JsonRpcResponse> T createResponse(String json, Object requestId, String protocolVersion, Class<T> responseType) throws Exception {
         return responseType.getDeclaredConstructor(JSONObject.class, Object.class, String.class)
-                           .newInstance(new JSONObject(json), requestId, protocolVersion);
+                           .newInstance(new JSONObject(json), requestId, VALUE_MCP_PROTOCOL_VERSION);
     }
 
     /**
@@ -894,6 +908,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                      .header(ACCEPT, VALUE_ACCEPT_DEFAULT)
                                                      .header("Content-Type", VALUE_APPLICATION_JSON)
                                                      .POST(HttpRequest.BodyPublishers.ofString(jsonRequestBody));
+
             if (!omitProtocolVersion) {
                 builder.header(MCP_PROTOCOL_VERSION, protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION);
             }
@@ -925,16 +940,14 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                     + response.statusCode() + " (expected " + expectedStatus + ")\nBody: " + response.body());
             }
 
-            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION
-                                                 : protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
+            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION : protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
 
             return new McpDetailedAuthResponse(
                                                response.statusCode(),
-                                               response.headers().firstValue("WWW-Authenticate").orElse(null),
-                                               response.headers().firstValue("Content-Type").orElse(null),
                                                response.body(),
                                                extractRequestId(jsonRequestBody),
-                                               version);
+                                               version,
+                                               response.headers());
         }
     }
 
@@ -946,12 +959,26 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      * Detailed response data returned by {@link RawCall#run()}.
      */
     public record McpDetailedAuthResponse(
-                    int statusCode,
-                    String wwwAuthenticate,
-                    String contentType,
-                    String body,
-                    Object requestId,
-                    String protocolVersion) {
+                                          int statusCode,
+                                          String body,
+                                          Object requestId,
+                                          String protocolVersion,
+                                          HttpHeaders headers) {
+
+        /** Value of the {@code WWW-Authenticate} response header, or {@code null} if absent. */
+        public String wwwAuthenticate() {
+            return headers != null ? headers.firstValue("WWW-Authenticate").orElse(null) : null;
+        }
+
+        /** Value of the {@code Content-Type} response header, or {@code null} if absent. */
+        public String contentType() {
+            return headers != null ? headers.firstValue("Content-Type").orElse(null) : null;
+        }
+
+        /** Value of the {@code Mcp-Session-Id} response header, or {@code null} if absent. */
+        public String sessionId() {
+            return headers != null ? headers.firstValue(MCP_SESSION_ID).orElse(null) : null;
+        }
 
         /**
          * Parses the response body as the given {@link JsonRpcResponse} type (e.g. {@link ToolResponse}).
