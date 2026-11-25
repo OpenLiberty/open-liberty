@@ -12,6 +12,7 @@ package io.openliberty.mcp.internal.fat.protocol;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertUnsupportedProtocolVersionError;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static io.openliberty.mcp.internal.fat.utils.JsonRpcResponseMatcher.jsonRpcResponse;
+import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
 import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
@@ -73,21 +74,6 @@ public class ProtocolVersionBetaTest {
                         "name": "echo",
                         "arguments": {
                           "input": "Hello"
-                        }
-                      }
-                    }
-                    """;
-
-    private static final String INITIALIZE_REQUEST = """
-                    {
-                      "jsonrpc": "2.0",
-                      "id": 1,
-                      "method": "initialize",
-                      "params": {
-                        "protocolVersion": "%s",
-                        "clientInfo": {
-                          "name": "test-client",
-                          "version": "0.1"
                         }
                       }
                     }
@@ -291,24 +277,11 @@ public class ProtocolVersionBetaTest {
 
     @Test
     public void testInitializeNegotiatesBetaProtocolVersionOnBeta() throws Exception {
-        String request = """
-                        {
-                          "jsonrpc": "2.0",
-                          "id": 1,
-                          "method": "initialize",
-                          "params": {
-                            "protocolVersion": "2026-07-28",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
-                            }
-                          }
-                        }
-                        """;
+        McpRequest request = client.request("initialize", initializeParams("2026-07-28"));
 
         String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                               .jsonBody(request)
+                                                                                               .jsonBody(request.toString())
                                                                                                .method("POST")
                                                                                                .expectCode(200)
                                                                                                .run(String.class);
@@ -366,11 +339,11 @@ public class ProtocolVersionBetaTest {
     @Test
     public void testInitializeNegotiatesEachGaProtocolVersionOnBeta() throws Exception {
         for (String version : GA_VERSIONS) {
-            String request = INITIALIZE_REQUEST.formatted(version);
+            McpRequest request = client.request("initialize", initializeParams(version));
 
             String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                    .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                                   .jsonBody(request)
+                                                                                                   .jsonBody(request.toString())
                                                                                                    .method("POST")
                                                                                                    .expectCode(200)
                                                                                                    .run(String.class);
