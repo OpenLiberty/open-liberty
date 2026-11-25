@@ -79,6 +79,42 @@ public class ProtocolVersionBetaTest {
                     }
                     """;
 
+    /**
+     * From protocol version 2026-07-28 the {@code MCP-Protocol-Version} header must match the
+     * {@code io.modelcontextprotocol/protocolVersion} entry of the request {@code _meta} object.
+     */
+    private static final String BETA_ECHO_REQUEST = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "method": "tools/call",
+                      "params": {
+                        "_meta": {
+                          "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                        },
+                        "name": "echo",
+                        "arguments": {
+                          "input": "Hello"
+                        }
+                      }
+                    }
+                    """;
+
+    private static final String ECHO_RESPONSE = """
+                    {
+                      "id": 1,
+                      "jsonrpc": "2.0",
+                      "result": {
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Hello"
+                          }
+                        ],
+                        "isError": false
+                      }
+                    }""";
+
     @Rule
     public McpClient client = McpClient.builder(serverLifecycle.getServer(), "/" + APP_NAME).build();
 
@@ -99,7 +135,6 @@ public class ProtocolVersionBetaTest {
     @Test
     public void testAcceptsBetaProtocolVersionHeaderOnBeta() throws Exception {
         McpRequest request = client.toolCallRequest("echo", Map.of("input", "Hello")).setMeta(META_2026_07_28);
-
         ToolResponse response = client.callMCPRaw(request)
                                       .protocolVersion("2026-07-28")
                                       .run(ToolResponse.class);
