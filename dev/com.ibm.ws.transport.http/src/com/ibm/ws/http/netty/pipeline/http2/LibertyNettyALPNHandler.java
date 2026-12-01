@@ -72,8 +72,9 @@ public class LibertyNettyALPNHandler extends ApplicationProtocolNegotiationHandl
             // Release the connection scope if H2 handler setup fails.
             try {
                 LibertyUpgradeCodec codec = new LibertyUpgradeCodec(httpConfig, ctx.channel(), ordinaryScope);
-                HttpToHttp2ConnectionHandler handler = codec.buildHttp2ConnectionHandler(httpConfig, ctx.channel());
-                ctx.pipeline().addAfter(LibertyNettyALPNHandler.NAME, null, handler);
+                LibertyUpgradeCodec.H2Stack stack = codec.buildHttp2Stack(httpConfig, ctx.channel());
+                ctx.pipeline().addAfter(LibertyNettyALPNHandler.NAME, null, stack.gate);
+                ctx.pipeline().addAfter(ctx.pipeline().context(stack.gate).name(), null, stack.handler);
             } catch (Exception | Error failure) {
                 if (ordinaryScope != null) {
                     ordinaryScope.close();

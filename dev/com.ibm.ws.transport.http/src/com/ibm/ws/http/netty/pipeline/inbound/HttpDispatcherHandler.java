@@ -840,6 +840,8 @@ public class HttpDispatcherHandler extends SimpleChannelInboundHandler<HttpObjec
         if (cause instanceof StreamException) {
             StreamException c = (StreamException) cause;
             failH2Stream(c.streamId(), new EOFException("HTTP/2 stream closed before request body completed."));
+            // A completed body belongs to the application reader after handoff.
+            // Peer RST cancels the response stream, not its accepted request bytes.
             HttpToHttp2ConnectionHandler handler = ctx.pipeline().get(HttpToHttp2ConnectionHandler.class);
             Http2Connection connection = handler.connection();
 
@@ -1037,6 +1039,10 @@ public class HttpDispatcherHandler extends SimpleChannelInboundHandler<HttpObjec
         for (Integer streamId : new java.util.ArrayList<>(h2Streams.keySet())) {
             failH2Stream(streamId, new EOFException("Channel closed before HTTP/2 request body completed."));
         }
+        // A completed body already transferred to an application reader remains
+        // readable after connection loss. The application closes its file at EOF
+        // or on partial-read close; the shared owner retains its quota meanwhile.
+        h2SealedBodies.clear();
 
         //If there was an upgrade promise, we need to fail it.
         CompletableFuture<Void> promise = context.channel().attr(NettyHttpConstants.UPGRADE_READY_PROMISE).getAndSet(null);

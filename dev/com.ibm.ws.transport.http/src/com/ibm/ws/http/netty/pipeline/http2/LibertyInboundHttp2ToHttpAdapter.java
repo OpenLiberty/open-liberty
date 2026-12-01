@@ -13,6 +13,7 @@ import com.ibm.ws.http.channel.internal.h2spool.H2BodySpool;
 import com.ibm.ws.http.channel.internal.h2spool.H2CompletedSpoolRequest;
 import com.ibm.ws.http.channel.internal.h2spool.H2SealedBody;
 import com.ibm.ws.http.channel.internal.h2spool.H2SpoolResources;
+import com.ibm.ws.http.channel.internal.h2spool.H2SpoolResources.IngressGrant;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -71,6 +72,8 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     private static final TraceComponent tc = Tr.register(LibertyInboundHttp2ToHttpAdapter.class, HttpMessages.HTTP_TRACE_NAME, HttpMessages.HTTP_BUNDLE);
     // Only a small ordinary body may use Netty's FullHttpMessage when the spool owner is unavailable.
     private static final int DEGRADED_ORDINARY_MAX_BYTES = 64 * 1024;
+    // Preserve stream WINDOW_UPDATE before END_STREAM without letting disk-backed bodies run ahead of the writer.
+    private static final int ORDINARY_EARLY_CREDIT_MAX_BYTES = 64 * 1024;
 
     private final Channel channel;
     private final HttpChannelConfig httpConfig;
@@ -83,6 +86,10 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     private final H2SpoolResources.ConnectionScope ordinaryResources;
     private final int maxDataFrameBytes;
     private final int ordinaryPendingBytes;
+    private IngressGrant activeFrameGrant; // event-loop only; one stock-reader call
+    private Http2Exception activeFrameAdmissionFailure;
+    private Runnable ingressWake;
+    private boolean ingressAdmissionRequired;
     
     private volatile long startResetTime = System.nanoTime();
     private volatile int resetFrameCount = 0; //tracks both inbound and outbound resets
@@ -111,23 +118,81 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     LibertyInboundHttp2ToHttpAdapter(Http2Connection connection, long maxContentLength, boolean validateHttpHeaders,
                                                boolean propagateSettings, Channel channel, HttpChannelConfig httpConfig,
                                                H2SpoolResources.ConnectionScope ordinaryResources) {
-        super(connection, aggregateLimit(maxContentLength), validateHttpHeaders, propagateSettings);
+        super(connection, nettyFullMessageLimit(maxContentLength), validateHttpHeaders, propagateSettings);
         this.channel = channel;
         this.httpConfig = httpConfig;
         this.maxResetFrames = httpConfig.getH2MaxResetFrames();
         this.resetFrameWindow = httpConfig.getH2ResetFramesWindow();
-        // The inherited FullHttpMessage path needs an int; stream accounting keeps the supplied long.
         this.maxRequestContentLength = maxContentLength;
         this.streamingKey = connection.newKey();
         this.ordinaryKey = connection.newKey();
         this.closedSpoolBypassKey = connection.newKey();
         this.ordinaryResources = ordinaryResources;
         this.maxDataFrameBytes = httpConfig.getH2MaxFrameSize();
-        this.ordinaryPendingBytes = Math.max(256 * 1024, maxDataFrameBytes);
+        // The spool reserves complete 16 KiB arrays. A maximum-sized DATA
+        // frame must fit even when its final array is only partly used.
+        this.ordinaryPendingBytes = Math.max(256 * 1024,
+                        ((maxDataFrameBytes + 16 * 1024 - 1) / (16 * 1024)) * (16 * 1024));
     }
 
-    private static int aggregateLimit(long limit) {
+    /**
+     * Netty's inherited FullHttpMessage aggregator accepts only an {@code int}.
+     * A negative (unlimited) limit or one above {@link Integer#MAX_VALUE} maps
+     * to that maximum only for the in-memory path. Ordinary spooled bodies and
+     * registered gRPC retain the configured request limit and use {@code long}
+     * byte counts. This is separate from the shared spool storage budget.
+     */
+    private static int nettyFullMessageLimit(long limit) {
         return limit < 0 || limit > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) limit;
+    }
+
+    void requireIngressAdmission() {
+        ingressAdmissionRequired = true;
+    }
+
+    boolean isOrdinary(int streamId) {
+        Http2Stream stream = connection.stream(streamId);
+        OrdinaryState ordinary = stream == null ? null : stream.getProperty(ordinaryKey);
+        return ordinary != null && !ordinary.endReceived;
+    }
+
+    IngressGrant acquireOrQueue(int streamId, int payloadLength, Runnable wake) throws Http2Exception {
+        Http2Stream stream = connection.stream(streamId);
+        OrdinaryState ordinary = stream == null ? null : stream.getProperty(ordinaryKey);
+        if (ordinary == null) {
+            throw new IllegalStateException("HTTP/2 ordinary ingress ownership changed");
+        }
+        ingressWake = wake;
+        try {
+            return ordinary.spool.tryIngressGrant(payloadLength, wake);
+        } catch (IllegalStateException failure) {
+            throw Http2Exception.streamError(streamId, Http2Error.INTERNAL_ERROR, failure,
+                            "HTTP/2 body spool failed for stream id %d", streamId);
+        }
+    }
+
+    void enterFrame(IngressGrant grant, Http2Exception admissionFailure) {
+        if (activeFrameGrant != null || activeFrameAdmissionFailure != null) {
+            throw new IllegalStateException("Nested HTTP/2 ingress grant");
+        }
+        activeFrameGrant = grant;
+        activeFrameAdmissionFailure = admissionFailure;
+    }
+
+    void exitFrame(IngressGrant grant, Http2Exception admissionFailure) {
+        if (activeFrameGrant != grant || activeFrameAdmissionFailure != admissionFailure) {
+            throw new IllegalStateException("HTTP/2 ingress grant changed during frame decode");
+        }
+        activeFrameGrant = null;
+        activeFrameAdmissionFailure = null;
+    }
+
+    void cancelWait() {
+        Runnable wake = ingressWake;
+        ingressWake = null;
+        if (ordinaryResources != null && wake != null) {
+            ordinaryResources.removeIngressWaiter(wake);
+        }
     }
 
     @Override
@@ -265,6 +330,10 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     private int onOrdinaryData(ChannelHandlerContext ctx, Http2Stream stream, OrdinaryState ordinary,
                                ByteBuf data, int padding, boolean endOfStream) throws Http2Exception {
         int streamId = stream.id();
+        if (activeFrameAdmissionFailure != null) {
+            abortOrdinary(stream, ordinary, activeFrameAdmissionFailure);
+            throw activeFrameAdmissionFailure;
+        }
         if (ordinary.endReceived) {
             throw Http2Exception.streamError(streamId, Http2Error.PROTOCOL_ERROR,
                             "DATA received after HTTP/2 request END_STREAM");
@@ -279,8 +348,18 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
                             maxRequestContentLength >= 0 ? maxRequestContentLength : Long.MAX_VALUE, streamId);
         }
 
+        int earlyCredit = endOfStream ? 0 : Math.min(length, ORDINARY_EARLY_CREDIT_MAX_BYTES - ordinary.earlyCreditGranted);
         try {
-            ordinary.spool.offer(data);
+            // The writer may settle a chunk as soon as offer schedules it. Publish
+            // its early credit before the callback can account for that chunk.
+            synchronized (ordinary) {
+                if (ingressAdmissionRequired && length != 0 && activeFrameGrant == null) {
+                    throw new IllegalStateException("Missing HTTP/2 ordinary DATA ingress grant");
+                }
+                ordinary.spool.offer(data, activeFrameGrant);
+                ordinary.earlyCreditGranted += earlyCredit;
+                ordinary.earlyCreditUnsettled += earlyCredit;
+            }
         } catch (H2BodySpool.CapacityException failure) {
             abortOrdinary(stream, ordinary, failure);
             throw Http2Exception.streamError(streamId, Http2Error.ENHANCE_YOUR_CALM,
@@ -301,7 +380,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
                 throw failure;
             }
         }
-        return padding;
+        return padding + earlyCredit;
     }
 
     private void onOrdinaryChunkSettled(ChannelHandlerContext ctx, Http2Stream stream,
@@ -314,10 +393,13 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
             if (failure != null) {
                 ordinary.chunkFailure = failure;
             } else if (ordinary.chunkFailure == null && bytes > 0) {
-                if (ordinary.pendingCredit > Long.MAX_VALUE - bytes) {
+                int covered = Math.min(bytes, ordinary.earlyCreditUnsettled);
+                ordinary.earlyCreditUnsettled -= covered;
+                int deferred = bytes - covered;
+                if (ordinary.pendingCredit > Long.MAX_VALUE - deferred) {
                     ordinary.chunkFailure = new IllegalStateException("HTTP/2 body credit overflow");
                 } else {
-                    ordinary.pendingCredit += bytes;
+                    ordinary.pendingCredit += deferred;
                 }
             }
             schedule = !ordinary.creditDrainScheduled
@@ -691,6 +773,8 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         boolean endReceived;
         boolean published;
         volatile boolean aborted;
+        int earlyCreditGranted;
+        int earlyCreditUnsettled;
         long pendingCredit;
         Throwable chunkFailure;
         boolean creditDrainScheduled;
@@ -930,7 +1014,12 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
             incrementResetCount();
         Http2Stream stream = connection.stream(streamId);
         if (stream != null) {
+            OrdinaryState ordinary = stream.getProperty(ordinaryKey);
+            if (ordinary != null) {
+                abortOrdinary(stream, ordinary, new IllegalStateException("HTTP/2 stream reset"));
+            }
             stream.removeProperty(streamingKey);
+            stream.removeProperty(closedSpoolBypassKey);
         }
         FullHttpMessage msg = getMessage(stream);
         if (msg != null) {
@@ -1002,6 +1091,10 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
 
     @Override
     public void onStreamClosed(Http2Stream stream) {
+        OrdinaryState ordinary = stream.getProperty(ordinaryKey);
+        if (ordinary != null) {
+            abortOrdinary(stream, ordinary, new IllegalStateException("HTTP/2 stream closed"));
+        }
         super.onStreamClosed(stream);
         // After stream was closed, check if we need to send a go away frame
         sendGoAwayIfClosing();
@@ -1009,7 +1102,12 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
 
     @Override
     public void onStreamRemoved(Http2Stream stream) {
+        OrdinaryState ordinary = stream.getProperty(ordinaryKey);
+        if (ordinary != null) {
+            abortOrdinary(stream, ordinary, new IllegalStateException("HTTP/2 stream removed"));
+        }
         stream.removeProperty(streamingKey);
+        stream.removeProperty(closedSpoolBypassKey);
         super.onStreamRemoved(stream);
     }
 

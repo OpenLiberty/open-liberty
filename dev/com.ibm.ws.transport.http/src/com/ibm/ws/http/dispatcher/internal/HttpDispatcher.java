@@ -125,7 +125,11 @@ public class HttpDispatcher {
      */
     private static final AtomicReference<HttpDispatcher> instance = new AtomicReference<HttpDispatcher>();
 
-    /** One budget across endpoints and overlapping dispatcher component instances. */
+    /**
+     * One lazily created spool owner and storage budget across Netty HTTP/2 endpoints.
+     * The provider owns a directory, workers, and connection leases, so its lifetime
+     * follows the dispatcher rather than an endpoint configuration snapshot.
+     */
     private static final Object h2SpoolLock = new Object();
     private static volatile H2SpoolProvider h2SpoolProvider;
     private static H2SpoolProvider h2SpoolClosingProvider;
@@ -243,7 +247,7 @@ public class HttpDispatcher {
         return instance.get() == null ? null : h2SpoolProvider;
     }
 
-    /** Called while building the endpoint pipeline, before any channel event loop runs. */
+    /** Called only by the Netty HTTP/2 pipeline while building an eligible endpoint, off-loop. */
     public static H2SpoolProvider requireH2SpoolProvider() {
         HttpDispatcher dispatcher = instance.get();
         if (dispatcher == null) {

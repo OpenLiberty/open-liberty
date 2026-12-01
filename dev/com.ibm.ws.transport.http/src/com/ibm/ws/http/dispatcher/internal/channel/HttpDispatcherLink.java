@@ -44,6 +44,7 @@ import com.ibm.ws.http.channel.internal.inbound.HttpInboundChannel;
 import com.ibm.ws.http.channel.internal.inbound.HttpInboundLink;
 import com.ibm.ws.http.channel.internal.inbound.HttpInboundServiceContextImpl;
 import com.ibm.ws.http.channel.internal.inbound.HttpInputStreamImpl;
+import com.ibm.ws.http.channel.internal.inbound.H2SealedBodyInput;
 import com.ibm.ws.http.dispatcher.classify.DecoratedExecutorThread;
 import com.ibm.ws.http.dispatcher.internal.HttpDispatcher;
 import com.ibm.ws.http.internal.VirtualHostImpl;
@@ -305,6 +306,13 @@ public class HttpDispatcherLink extends InboundApplicationLink implements HttpIn
         // drainAndRelease() runs on the event loop (mutual exclusion with enqueueRetained).
         HttpInputStreamImpl body = (this.request != null) ? this.request.getBody() : null;
         BodyQueue bodyQueue = (body != null) ? body.getBodyQueue() : null;
+        if (body instanceof H2SealedBodyInput) {
+            ((H2SealedBodyInput) body).closeSealedBodyAsync().whenComplete((unused, failure) -> {
+                if (failure != null && TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                    Tr.debug(tc, "Failed to close sealed HTTP/2 request body", failure);
+                }
+            });
+        }
 
         if (!this.isc.isBodyComplete()) {
             if (shouldDrainRequestBodyBeforeNettyClose(e)) {

@@ -73,6 +73,7 @@ public class HttpPipelineInitializer extends ChannelInitializerWrapper {
     private final NettyChain chain;
     private final NettyHttpChannelConfig httpConfig;
     private final Map<ConfigElement, Map<String, Object>> configOptions;
+    /** H2-capable Netty endpoint with a long or unlimited message-size limit. */
     private final boolean longH2BodySpool;
 
     public static final String NO_UPGRADE_OCURRED_HANDLER_NAME = "upgradeCheckHandler";
@@ -100,6 +101,8 @@ public class HttpPipelineInitializer extends ChannelInitializerWrapper {
                         || HttpConfigConstants.PROTOCOL_VERSION_2.equalsIgnoreCase(chain.getOwner().getProtocolVersion()))
                         && (messageSizeLimit > Integer.MAX_VALUE || messageSizeLimit < 0);
         if (longH2BodySpool) {
+            // NettyChain builds this initializer off-loop. Configuration alone
+            // never creates the shared spool directory or its worker threads.
             try {
                 HttpDispatcher.requireH2SpoolProvider();
             } catch (RuntimeException unavailable) {
