@@ -159,6 +159,21 @@ public enum McpProtocolVersion {
     }
 
     /**
+     * Returns true if requests using this protocol version require standard request headers (such as
+     * {@code Mcp-Method}) on all requests.
+     * <p>
+     * Supported in protocol version 2026-07-28 and later.
+     *
+     * @return true if standard request headers are required
+     */
+    public boolean requiresStandardHeaders() {
+        return switch (this) {
+            case V_2026_07_28 -> true;
+            case V_2025_11_25, V_2025_06_18, V_2025_03_26 -> false;
+        };
+    }
+
+    /**
      * Return true if this protocol version sends client information (clientInfo and capabilities) in
      * request _meta rather than establishing it exclusively during session initialization.
      * Supported in protocol version 2026-07-28 and later.

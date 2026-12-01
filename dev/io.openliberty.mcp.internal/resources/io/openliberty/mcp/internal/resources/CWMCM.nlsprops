@@ -101,6 +101,10 @@ unsupported.mcp.http.version=An unsupported MCP-Protocol-Version header was prov
 header.mismatch.protocol.version=The MCP-Protocol-Version header must match the io.modelcontextprotocol/protocolVersion field in the request _meta object.
 
 # Used as part of a response to a client
+# do not translate Mcp-Method, method
+header.mismatch.method=The Mcp-Method header must match the method field in the request body.
+
+# Used as part of a response to a client
 # {0} = Method
 # {1} = RequestURI
 # {2} = RequestQuery

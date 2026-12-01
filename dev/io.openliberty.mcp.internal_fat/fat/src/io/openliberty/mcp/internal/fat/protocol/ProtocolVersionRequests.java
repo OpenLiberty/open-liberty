@@ -10,6 +10,7 @@
 package io.openliberty.mcp.internal.fat.protocol;
 
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_METHOD;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
@@ -308,6 +309,16 @@ public final class ProtocolVersionRequests {
                                                                              .expectCode(expectedCode);
         if (protocolVersion != null) {
             request = request.requestProp(MCP_PROTOCOL_VERSION, protocolVersion);
+            if (V_2026_07_28.equals(protocolVersion)) {
+                try {
+                    String method = new JSONObject(body).optString("method", null);
+                    if (method != null) {
+                        request = request.requestProp(MCP_METHOD, method);
+                    }
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
         }
         if (sessionId != null) {
             request = request.requestProp(MCP_SESSION_ID, sessionId);

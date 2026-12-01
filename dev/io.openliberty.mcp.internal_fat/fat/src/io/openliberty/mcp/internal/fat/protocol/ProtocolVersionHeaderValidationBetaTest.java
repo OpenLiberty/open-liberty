@@ -99,6 +99,18 @@ public class ProtocolVersionHeaderValidationBetaTest {
                     }
                     """;
 
+    private static final String HEADER_MISMATCH_METHOD_RESPONSE = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": %s,
+                      "error": {
+                        "code": -32020,
+                        "message": "Header mismatch",
+                        "data": ["The Mcp-Method header must match the method field in the request body."]
+                      }
+                    }
+                    """;
+
     private static final String NOTIFICATION_WITH_META = """
                     {
                       "jsonrpc": "2.0",
@@ -231,6 +243,79 @@ public class ProtocolVersionHeaderValidationBetaTest {
         }
     }
 
+    @Test
+    public void testMissingMethodHeaderIsRejectedFor20260728() throws Exception {
+        String request = ECHO_REQUEST_WITH_META.formatted(META_2026_07_28);
+
+        McpDetailedAuthResponse response = client.callMCPRaw(request)
+                                                 .protocolVersion("2026-07-28")
+                                                 .noMcpMethod()
+                                                 .expectedStatus(400)
+                                                 .run();
+
+        assertMethodHeaderMismatch(response.body(), "1");
+    }
+
+    @Test
+    public void testMismatchedMethodHeaderIsRejectedFor20260728() throws Exception {
+        String request = ECHO_REQUEST_WITH_META.formatted(META_2026_07_28);
+
+        McpDetailedAuthResponse response = client.callMCPRaw(request)
+                                                 .protocolVersion("2026-07-28")
+                                                 .mcpMethod("resources/read")
+                                                 .expectedStatus(400)
+                                                 .run();
+
+        assertMethodHeaderMismatch(response.body(), "1");
+    }
+
+    @Test
+    public void testMismatchedMethodHeaderOnNotificationIsRejected() throws Exception {
+        McpDetailedAuthResponse response = client.callMCPRaw(NOTIFICATION_WITH_META.formatted(META_2026_07_28))
+                                                 .protocolVersion("2026-07-28")
+                                                 .mcpMethod("tools/call")
+                                                 .expectedStatus(400)
+                                                 .run();
+
+        assertMethodHeaderMismatch(response.body(), "null");
+    }
+
+    @Test
+    public void testMissingMethodHeaderOnNotificationIsRejectedFor20260728() throws Exception {
+        McpDetailedAuthResponse response = client.callMCPRaw(NOTIFICATION_WITH_META.formatted(META_2026_07_28))
+                                                 .protocolVersion("2026-07-28")
+                                                 .noMcpMethod()
+                                                 .expectedStatus(400)
+                                                 .run();
+
+        assertMethodHeaderMismatch(response.body(), "null");
+    }
+
+    @Test
+    public void testMismatchedMethodHeaderIsRejectedForGaVersions() throws Exception {
+        for (String version : GA_VERSIONS) {
+            McpDetailedAuthResponse response = client.callMCPRaw(ECHO_REQUEST)
+                                                     .protocolVersion(version)
+                                                     .mcpMethod("resources/read")
+                                                     .expectedStatus(400)
+                                                     .run();
+
+            assertMethodHeaderMismatch(response.body(), "1");
+        }
+    }
+
+    @Test
+    public void testMatchingMethodHeaderIsAcceptedForGaVersions() throws Exception {
+        for (String version : GA_VERSIONS) {
+            ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
+                                          .protocolVersion(version)
+                                          .mcpMethod("tools/call")
+                                          .run(ToolResponse.class);
+
+            assertThat("Unexpected response for MCP-Protocol-Version " + version, response, toolResponse().withTextContent("Hello"));
+        }
+    }
+
     /**
      * Asserts that the response body is a JSON-RPC HeaderMismatch (-32020) error carrying the request id.
      *
@@ -239,5 +324,9 @@ public class ProtocolVersionHeaderValidationBetaTest {
      */
     private static void assertHeaderMismatch(String body, String idJson) throws Exception {
         JSONAssert.assertEquals(HEADER_MISMATCH_RESPONSE.formatted(idJson), body, true);
+    }
+
+    private static void assertMethodHeaderMismatch(String body, String idJson) throws Exception {
+        JSONAssert.assertEquals(HEADER_MISMATCH_METHOD_RESPONSE.formatted(idJson), body, true);
     }
 }
