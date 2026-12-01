@@ -63,6 +63,7 @@ public class McpOperationRequestParser {
 
     public static final String MCP_PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version";
     public static final String MCP_SESSION_ID_HEADER = "Mcp-Session-Id";
+    public static final String MCP_METHOD_HEADER = "Mcp-Method";
     private static final List<String> REQUIRED_MCP_MIME_TYPES = List.of("text/event-stream", "application/json");
     private static final String ACCEPT_HEADER = "Accept";
     private static final String META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
@@ -108,6 +109,7 @@ public class McpOperationRequestParser {
         String acceptHeader = req.getHeader(ACCEPT_HEADER);
         String sessionIdHeader = req.getHeader(MCP_SESSION_ID_HEADER);
         McpSessionId sessionId = sessionIdHeader == null ? null : new McpSessionId(sessionIdHeader);
+        String mcpMethodHeader = req.getHeader(MCP_METHOD_HEADER);
 
         JsonRpcRequestTO jsonRpcRequest;
         RequestId requestId;
@@ -131,7 +133,7 @@ public class McpOperationRequestParser {
             method = null;
         }
 
-        return new McpOperationPartialRequest(acceptHeader, protocolVersionHeader, protocolVersion, sessionId, jsonRpcRequest, parseException, requestId, method);
+        return new McpOperationPartialRequest(acceptHeader, protocolVersionHeader, protocolVersion, sessionId, mcpMethodHeader, jsonRpcRequest, parseException, requestId, method);
     }
 
     /**
@@ -288,6 +290,7 @@ public class McpOperationRequestParser {
         if (partialReq.protocolVersion() != null) {
             HeaderValidation.validateProtocolVersionMatchesBody(partialReq.protocolVersion(), partialReq);
         }
+        HeaderValidation.validateMethodMatchesBody(partialReq.protocolVersion(), partialReq);
 
         // An invalid session id is reported first (HTTP 404). Then the method is checked, so an unknown method,
         // or one removed in this protocol version, is reported as method not found even when the session id is
@@ -419,9 +422,7 @@ public class McpOperationRequestParser {
             data.put("supported", config.acceptedProtocolVersions().stream()
                                         .map(McpProtocolVersion::getVersion)
                                         .toList());
-            String requested = partialReq.protocolVersionHeader() != null
-                            ? partialReq.protocolVersionHeader()
-                            : McpProtocolVersion.V_2025_03_26.getVersion();
+            String requested = partialReq.protocolVersionHeader() != null ? partialReq.protocolVersionHeader() : McpProtocolVersion.V_2025_03_26.getVersion();
             data.put("requested", requested);
             return new HttpAwareJSONRPCException(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION, data, HttpServletResponse.SC_BAD_REQUEST);
         } else {

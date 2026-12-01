@@ -10,6 +10,7 @@
 package io.openliberty.mcp.internal.fat.utils;
 
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_METHOD;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
@@ -689,6 +690,18 @@ public class McpClient extends ExternalResource implements AutoCloseable {
     }
 
     /**
+     * Extracts the {@code method} from a raw JSON-RPC request body, or {@code null} if
+     * the request is malformed or does not contain a method.
+     */
+    private static String extractMethod(String jsonRequestBody) {
+        try {
+            return new JSONObject(jsonRequestBody).optString("method", null);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /**
      * The one place where the JSON of a response is turned into a response object, for every
      * kind of response. The response types share the constructor
      * {@code (JSONObject json, Object requestId, String protocolVersion)}.
@@ -814,6 +827,8 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         private String sessionIdOverride;
         private String protocolVersionOverride;
         private boolean omitProtocolVersion = false;
+        private String mcpMethodOverride;
+        private boolean omitMcpMethod = false;
         private String basicAuthUsername;
         private String basicAuthPassword;
 
@@ -868,6 +883,22 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         }
 
         /**
+         * Override the {@code Mcp-Method} header for this single call only.
+         */
+        public RawCall mcpMethodHeader(String mcpMethodHeader) {
+            this.mcpMethodOverride = mcpMethodHeader;
+            return this;
+        }
+
+        /**
+         * Omits the {@code Mcp-Method} header for this single call.
+         */
+        public RawCall noMcpMethodHeader() {
+            this.omitMcpMethod = true;
+            return this;
+        }
+
+        /**
          * Override the Basic Auth credentials for this single call only.
          * Use when the call must be made on an existing session but with different credentials,
          * e.g. testing that a cross-user request is rejected.
@@ -908,9 +939,25 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                      .header(ACCEPT, VALUE_ACCEPT_DEFAULT)
                                                      .header("Content-Type", VALUE_APPLICATION_JSON)
                                                      .POST(HttpRequest.BodyPublishers.ofString(jsonRequestBody));
-
+            String effectiveVersion = DEFAULT_PROTOCOL_VERSION;
             if (!omitProtocolVersion) {
-                builder.header(MCP_PROTOCOL_VERSION, protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION);
+                effectiveVersion = protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
+                builder.header(MCP_PROTOCOL_VERSION, effectiveVersion);
+            }
+
+            if (!omitMcpMethod) {
+                if (mcpMethodOverride != null) {
+                    builder.header(MCP_METHOD, mcpMethodOverride);
+                } else if ("2026-07-28".equals(effectiveVersion)) {
+                    String method = extractMethod(jsonRequestBody);
+                    if (method != null) {
+                        builder.header(MCP_METHOD, method);
+                    } else {
+                        throw new IllegalArgumentException("Cannot extract 'method' from request body for protocol version 2026-07-28. "
+                                                           + "Specify .mcpMethodHeader(\"...\") or .noMcpMethodHeader() explicitly on callMCPRaw(). Body: "
+                                                           + jsonRequestBody);
+                    }
+                }
             }
 
             // sessionIdOverride takes precedence over the client's session ID

@@ -78,12 +78,35 @@ public class HeaderValidation {
             bodyVersion = str.getString();
         }
 
-        boolean mismatch = bodyVersion == null
-                ? headerVersion.connectionInfoInMeta()
-                : !headerVersion.getVersion().equals(bodyVersion);
+        boolean mismatch = bodyVersion == null ? headerVersion.connectionInfoInMeta() : !headerVersion.getVersion().equals(bodyVersion);
 
         if (mismatch) {
             String message = Tr.formatMessage(tc, "header.mismatch.protocol.version");
+            throw new HttpAwareJSONRPCException(JSONRPCErrorCode.HEADER_MISMATCH, List.of(message), HttpServletResponse.SC_BAD_REQUEST);
+        }
+    }
+
+    /**
+     * Checks that the Mcp-Method header matches the method named in the request body.
+     * <p>
+     * Every request for protocol version 2026-07-28 and later must carry an {@code Mcp-Method} header
+     * which matches the method in the request body. For earlier protocol versions, if an {@code Mcp-Method}
+     * header is present, it must match the method in the request body.
+     *
+     * @param headerVersion the protocol version read from the MCP-Protocol-Version header
+     * @param request the parsed request
+     * @throws JSONRPCException with {@link JSONRPCErrorCode#HEADER_MISMATCH} if the Mcp-Method header does
+     *     not match the method in the request body, or if the header is missing when required
+     */
+    public static void validateMethodMatchesBody(McpProtocolVersion headerVersion, McpOperationPartialRequest request) throws JSONRPCException {
+        String headerMethod = request.mcpMethodHeader();
+        String bodyMethod = request.requestTo() != null ? request.requestTo().method() : null;
+
+        boolean requiresHeaders = headerVersion != null && headerVersion.requiresStandardHeaders();
+        boolean mismatch = headerMethod == null ? requiresHeaders : !headerMethod.equals(bodyMethod);
+
+        if (mismatch) {
+            String message = Tr.formatMessage(tc, "header.mismatch.method");
             throw new HttpAwareJSONRPCException(JSONRPCErrorCode.HEADER_MISMATCH, List.of(message), HttpServletResponse.SC_BAD_REQUEST);
         }
     }
