@@ -1,0 +1,33 @@
+/*******************************************************************************
+ * Copyright (c) 2026 IBM Corporation and others.
+ * All rights reserved. This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License 2.0
+ * which accompanies this distribution, and is available at
+ * http://www.eclipse.org/legal/epl-2.0/
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ *
+ * Contributors:
+ *     IBM Corporation - initial API and implementation
+ *******************************************************************************/
+
+dependencies {
+  requiredLibs project(':com.ibm.ws.security.registry_test.servlet')
+}
+
+jar.dependsOn ':com.ibm.ws.security.registry_test.servlet:assemble'
+
+autoFVT.dependsOn ':com.ibm.ws.security.registry_test.servlet:assemble'
+
+autoFVT {
+  def registryServletProject = project(':com.ibm.ws.security.registry_test.servlet')
+  doLast {
+    /*
+     * Copy the userRegistry WAR into the test server.
+     */
+    copy {
+      from new File(registryServletProject.buildDir, 'test-application/userRegistry.war')
+      into new File(autoFvtDir, 'publish/servers/com.ibm.ws.security.quickstart.fat/dropins')
+    }
+  }
+}
