@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2025 IBM Corporation and others.
+ * Copyright (c) 2016, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -133,13 +133,15 @@ public class JwtData {
     boolean isJwkSignatureAlgorithmType(JwtDataConfig config) {
         // RSxxx or ESxxx signature algorithms
         return config.isJwkEnabled && (KeyAlgorithmChecker.isRSAlgorithm(config.signatureAlgorithm)
-                || KeyAlgorithmChecker.isESAlgorithm(config.signatureAlgorithm));
+                || KeyAlgorithmChecker.isESAlgorithm(config.signatureAlgorithm)
+                || KeyAlgorithmChecker.isMlDsaAlgorithm(config.signatureAlgorithm));
     }
 
     boolean isSignatureAlgorithmUsingKeyStore() {
         // RSxxx or ESxxx signature algorithms
         return (KeyAlgorithmChecker.isRSAlgorithm(signatureAlgorithm)
-                || KeyAlgorithmChecker.isESAlgorithm(signatureAlgorithm));
+                || KeyAlgorithmChecker.isESAlgorithm(signatureAlgorithm)
+                || KeyAlgorithmChecker.isMlDsaAlgorithm(signatureAlgorithm));
     }
 
     void initSigningKeyUsingJwk(JwtDataConfig config) {
