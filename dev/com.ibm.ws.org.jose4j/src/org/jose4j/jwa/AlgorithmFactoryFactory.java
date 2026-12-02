@@ -75,6 +75,9 @@ public class AlgorithmFactoryFactory
         jwsAlgorithmFactory.registerAlgorithm(new RsaUsingShaAlgorithm.RsaPssSha256());
         jwsAlgorithmFactory.registerAlgorithm(new RsaUsingShaAlgorithm.RsaPssSha384());
         jwsAlgorithmFactory.registerAlgorithm(new RsaUsingShaAlgorithm.RsaPssSha512());
+        jwsAlgorithmFactory.registerAlgorithm(new MlDsaAlgorithm.MlDsa44());
+        jwsAlgorithmFactory.registerAlgorithm(new MlDsaAlgorithm.MlDsa65());
+        jwsAlgorithmFactory.registerAlgorithm(new MlDsaAlgorithm.MlDsa87());
 
         log.debug("JWS signature algorithms: {}", jwsAlgorithmFactory.getSupportedAlgorithms());
 

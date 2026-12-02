@@ -272,6 +272,8 @@ public abstract class PublicJsonWebKey extends JsonWebKey
                     return new EllipticCurveJsonWebKey(params, jcaProvider);
                 case OctetKeyPairJsonWebKey.KEY_TYPE:
                     return new OctetKeyPairJsonWebKey(params, jcaProvider);
+                case AlgorithmKeyPairJsonWebKey.KEY_TYPE:
+                    return new AlgorithmKeyPairJsonWebKey(params, jcaProvider);
                 default:
                     throw new JoseException("Unknown key type (for public keys): '" + kty + "'");
             }

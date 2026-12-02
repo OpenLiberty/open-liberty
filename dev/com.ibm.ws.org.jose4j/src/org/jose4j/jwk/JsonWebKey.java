@@ -18,6 +18,7 @@ package org.jose4j.jwk;
 
 import org.jose4j.base64url.Base64Url;
 import org.jose4j.json.JsonUtil;
+import org.jose4j.keys.MlDsaKeyUtil;
 import org.jose4j.lang.HashUtil;
 import org.jose4j.lang.JoseException;
 import org.jose4j.lang.JsonHelp;
@@ -258,6 +259,8 @@ public abstract class JsonWebKey implements Serializable
                     return new OctetKeyPairJsonWebKey(params);
                 case OctetSequenceJsonWebKey.KEY_TYPE:
                     return new OctetSequenceJsonWebKey(params);
+                case AlgorithmKeyPairJsonWebKey.KEY_TYPE:
+                    return new AlgorithmKeyPairJsonWebKey(params);
                 default:
                     throw new JoseException("Unknown key type algorithm: '" + kty + "'");
             }
@@ -278,6 +281,11 @@ public abstract class JsonWebKey implements Serializable
                 if (OctetKeyPairJsonWebKey.isApplicable(key))
                 {
                     return new OctetKeyPairJsonWebKey((PublicKey)key);
+                }
+
+                if (MlDsaKeyUtil.isMlDsaKeyAlgorithm(key.getAlgorithm()))
+                {
+                    return new AlgorithmKeyPairJsonWebKey((PublicKey)key);
                 }
 
                 throw new JoseException("Unsupported or unknown public key (alg=" + key.getAlgorithm() +") " + key);

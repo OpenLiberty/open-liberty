@@ -42,4 +42,9 @@ public class AlgorithmIdentifiers
     public static final String RSA_PSS_USING_SHA384 = "PS384";
     public static final String RSA_PSS_USING_SHA512 = "PS512";
 
+    // RFC 9964
+    public static final String ML_DSA_44 = "ML-DSA-44";
+    public static final String ML_DSA_65 = "ML-DSA-65";
+    public static final String ML_DSA_87 = "ML-DSA-87";
+
 }
