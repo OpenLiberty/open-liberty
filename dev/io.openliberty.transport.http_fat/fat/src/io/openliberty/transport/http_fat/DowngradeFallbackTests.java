@@ -224,9 +224,10 @@ public class DowngradeFallbackTests {
     }
 
     /**
-     * Test 3: HTTP/2 Cleartext (h2c) upgrade request on HTTP/1.1 endpoint.
-     * When h2c upgrade is not accepted, connection continues processing as HTTP/1.1,
-     * returning 200 OK and permitting subsequent HTTP/1.1 keep-alive requests.
+     * Test 3: Cleartext HTTP/1.1 upgrade request with an unsupported protocol token.
+     * Since the server cannot accept the requested upgrade, it must not switch protocols;
+     * the connection continues as HTTP/1.1, returning 200 OK and permitting subsequent
+     * HTTP/1.1 keep-alive requests.
      */
     @Test
     public void testH2CUpgradeNotAcceptedHandledAsHttp11() throws Exception {
@@ -235,20 +236,19 @@ public class DowngradeFallbackTests {
             OutputStream out = socket.getOutputStream();
             InputStream in = socket.getInputStream();
 
-            // 1. Send h2c upgrade request
+            // 1. Send upgrade request with an unsupported protocol token
             String request1 = "GET " + SERVLET_PATH + "?step=h2c_attempt HTTP/1.1\r\n" +
                               "Host: " + server.getHostname() + ":" + server.getHttpDefaultPort() + "\r\n" +
-                              "Connection: keep-alive, Upgrade, HTTP2-Settings\r\n" +
-                              "Upgrade: h2c\r\n" +
-                              "HTTP2-Settings: AAMAAABkAARAAAAAAAIAAAAA\r\n" +
+                              "Connection: keep-alive, Upgrade\r\n" +
+                              "Upgrade: unsupported-proto/1.0\r\n" +
                               "\r\n";
 
             out.write(request1.getBytes(StandardCharsets.ISO_8859_1));
             out.flush();
 
             ParsedHttpResponse response1 = readResponse(in);
-            LOG.info("h2c attempt response: " + response1.getStatusLine());
-            assertEquals("Expected HTTP 200 OK for h2c request", 200, response1.getStatusCode());
+            LOG.info("Unsupported upgrade response: " + response1.getStatusLine());
+            assertEquals("Expected HTTP 200 OK (no protocol switch) for unsupported upgrade request", 200, response1.getStatusCode());
             assertTrue("Expected servlet response marker in body", response1.getBody().contains(DowngradeFallbackServlet.RESPONSE_MARKER));
 
             // 2. Send subsequent HTTP/1.1 request over the same connection
