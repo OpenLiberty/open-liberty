@@ -33,6 +33,7 @@ public class KeyAlgorithmChecker {
     private static final Pattern HSA_PATTERN = Pattern.compile("HS[0-9]{3,}");
     private static final Pattern RSA_PATTERN = Pattern.compile("RS[0-9]{3,}");
     private static final Pattern ESA_PATTERN = Pattern.compile("ES[0-9]{3,}");
+    private static final Pattern MLDSA_PATTERN = Pattern.compile("ML-DSA-[0-9]{2,}", Pattern.CASE_INSENSITIVE);
     private static final Pattern ALG_PATTERN = Pattern.compile("[RHEP]S([0-9]{3,})", Pattern.CASE_INSENSITIVE);
     private static final Pattern RSA_ENC_PATTERN = Pattern.compile("RSA1_5|RSA-OAEP(-[0-9]{3,})?");
     private static final Pattern EC_ENC_PATTERN = Pattern.compile("ECDH-ES(\\+A[0-9]{3,}KW)?");
@@ -60,6 +61,8 @@ public class KeyAlgorithmChecker {
             return isValidRSAPublicKey(key);
         } else if (isESAlgorithm(supportedSigAlg)) {
             return isValidECPublicKey(supportedSigAlg, key);
+        } else if (isMlDsaAlgorithm(supportedSigAlg)) {
+            return isValidMlDsaPublicKey(supportedSigAlg, key);
         }
         if (tc.isDebugEnabled()) {
             Tr.debug(tc, "Did not find matching algorithm support for [" + supportedSigAlg + "]");
@@ -144,6 +147,8 @@ public class KeyAlgorithmChecker {
             return isValidRSAPrivateKey(key);
         } else if (isESAlgorithm(supportedSigAlg)) {
             return isValidECPrivateKey(supportedSigAlg, key);
+        } else if (isMlDsaAlgorithm(supportedSigAlg)) {
+            return isValidMlDsaPrivateKey(supportedSigAlg, key);
         }
         if (tc.isDebugEnabled()) {
             Tr.debug(tc, "Did not find matching algorithm support for [" + supportedSigAlg + "]");
@@ -162,6 +167,48 @@ public class KeyAlgorithmChecker {
             return false;
         }
         return isValidECKeyParameters(supportedSigAlg, (ECPrivateKey) key);
+    }
+
+    public static boolean isMlDsaAlgorithm(String alg) {
+        if (alg == null) {
+            return false;
+        }
+        Matcher m = MLDSA_PATTERN.matcher(alg);
+        return m.matches();
+    }
+
+    public static boolean isValidMlDsaPublicKey(String supportedSigAlg, Key key) {
+        if (key == null || !(key instanceof java.security.PublicKey)) {
+            return false;
+        }
+        String keyAlgorithm = key.getAlgorithm();
+        if (keyAlgorithm == null) {
+            return false;
+        }
+        return isMlDsaKeyAlgorithm(keyAlgorithm, supportedSigAlg);
+    }
+
+    public static boolean isValidMlDsaPrivateKey(String supportedSigAlg, Key key) {
+        if (key == null || !(key instanceof java.security.PrivateKey)) {
+            return false;
+        }
+        String keyAlgorithm = key.getAlgorithm();
+        if (keyAlgorithm == null) {
+            return false;
+        }
+        return isMlDsaKeyAlgorithm(keyAlgorithm, supportedSigAlg);
+    }
+
+    private static boolean isMlDsaKeyAlgorithm(String keyAlgorithm, String supportedSigAlg) {
+        String keyAlgUpper = keyAlgorithm.toUpperCase();
+        if (keyAlgUpper.equals("ML-DSA") || keyAlgUpper.equals("MLDSA")) {
+            return true;
+        }
+        String sigAlgUpper = supportedSigAlg != null ? supportedSigAlg.toUpperCase() : "";
+        if (keyAlgUpper.equals(sigAlgUpper)) {
+            return true;
+        }
+        return keyAlgUpper.replace("-", "").equals(sigAlgUpper.replace("-", ""));
     }
 
     public static boolean isRSAEncryptionAlgorithm(String alg) {

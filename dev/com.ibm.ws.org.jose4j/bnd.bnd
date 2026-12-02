@@ -10,7 +10,9 @@
 -include= jar:${fileuri;${repo;org.bitbucket.b_c:jose4j;0.9.6;EXACT}}!/META-INF/MANIFEST.MF,bnd.overrides
 
 -includeresource: \
-   @${repo;org.bitbucket.b_c:jose4j;0.9.6;EXACT}!/org/jose4j/*
+   @${repo;org.bitbucket.b_c:jose4j;0.9.6;EXACT}!/org/jose4j/*, \
+   org/jose4j=${bin}/org/jose4j
 
 -buildpath: \
-    org.bitbucket.b_c:jose4j;version=0.9.6
+    org.bitbucket.b_c:jose4j;version=0.9.6, \
+    com.ibm.ws.org.slf4j.api;version=latest
