@@ -27,6 +27,8 @@ import java.util.function.BiConsumer;
  * Directory and executor lifecycle belong to the caller.
  */
 public final class H2SpoolResources {
+    private static final long MAX_DEFERRED_BYTES = 64L * 1024 * 1024;
+    private static final int MAX_DEFERRED_FRAMES = 4096;
     // A body retains its slot through file deletion until its reader
     // retires.
     private final Path directory;
@@ -40,6 +42,8 @@ public final class H2SpoolResources {
 
     private long reservedStoredBytes;
     private long reservedPendingBytes;
+    private long reservedDeferredBytes;
+    private int reservedDeferredFrames;
     private boolean closed;
 
     /**
@@ -127,6 +131,28 @@ public final class H2SpoolResources {
         ingressWaiters.remove(wake);
     }
 
+    /** Separate endpoint-wide allowance for DATA waiting on spool pending capacity. */
+    private synchronized boolean tryReserveDeferred(int bytes) {
+        if (bytes < 0) {
+            throw new IllegalArgumentException("Negative HTTP/2 deferred DATA length");
+        }
+        if (closed || bytes > Math.min(maxPendingBytes, MAX_DEFERRED_BYTES) - reservedDeferredBytes
+                        || reservedDeferredFrames >= MAX_DEFERRED_FRAMES) {
+            return false;
+        }
+        reservedDeferredBytes += bytes;
+        reservedDeferredFrames++;
+        return true;
+    }
+
+    private synchronized void releaseDeferred(int bytes) {
+        if (bytes < 0 || reservedDeferredFrames == 0 || bytes > reservedDeferredBytes) {
+            throw new IllegalStateException("HTTP/2 deferred DATA reservation mismatch");
+        }
+        reservedDeferredBytes -= bytes;
+        reservedDeferredFrames--;
+    }
+
     private void wakeIngressWaiters() {
         List<Runnable> waiters;
         synchronized (this) {
@@ -181,6 +207,16 @@ public final class H2SpoolResources {
 
         public void removeIngressWaiter(Runnable wake) {
             H2SpoolResources.this.removeIngressWaiter(wake);
+        }
+
+        public boolean tryReserveDeferred(int bytes) {
+            synchronized (H2SpoolResources.this) {
+                return !connectionClosed && H2SpoolResources.this.tryReserveDeferred(bytes);
+            }
+        }
+
+        public void releaseDeferred(int bytes) {
+            H2SpoolResources.this.releaseDeferred(bytes);
         }
 
         /** Reports this cleanup attempt; a later call retries retained leases after failure. */

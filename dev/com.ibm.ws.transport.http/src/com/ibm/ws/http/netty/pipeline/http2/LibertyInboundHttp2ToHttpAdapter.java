@@ -16,6 +16,7 @@ import com.ibm.ws.http.channel.internal.h2spool.H2SpoolResources;
 import com.ibm.ws.http.channel.internal.h2spool.H2SpoolResources.IngressGrant;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -74,6 +75,10 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     private static final int DEGRADED_ORDINARY_MAX_BYTES = 64 * 1024;
     // Preserve stream WINDOW_UPDATE before END_STREAM without letting disk-backed bodies run ahead of the writer.
     private static final int ORDINARY_EARLY_CREDIT_MAX_BYTES = 64 * 1024;
+    private static final int MIN_DEFERRED_STREAM_BYTES = 256 * 1024;
+    private static final int MIN_DEFERRED_CONNECTION_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_DEFERRED_STREAM_FRAMES = 64;
+    private static final int MAX_DEFERRED_CONNECTION_FRAMES = 1024;
 
     private final Channel channel;
     private final HttpChannelConfig httpConfig;
@@ -86,8 +91,15 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     private final H2SpoolResources.ConnectionScope ordinaryResources;
     private final int maxDataFrameBytes;
     private final int ordinaryPendingBytes;
+    private final int maxDeferredStreamBytes;
+    private final int maxDeferredConnectionBytes;
+    private final ArrayDeque<OrdinaryState> deferredOrdinary = new ArrayDeque<>(); // event-loop only
+    private int deferredConnectionBytes;
+    private int deferredConnectionFrames;
     private IngressGrant activeFrameGrant; // event-loop only; one stock-reader call
     private Http2Exception activeFrameAdmissionFailure;
+    private boolean activeFrameDeferred;
+    private boolean replayingDeferred;
     private Runnable ingressWake;
     private boolean ingressAdmissionRequired;
     
@@ -133,6 +145,8 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         // frame must fit even when its final array is only partly used.
         this.ordinaryPendingBytes = Math.max(256 * 1024,
                         ((maxDataFrameBytes + 16 * 1024 - 1) / (16 * 1024)) * (16 * 1024));
+        this.maxDeferredStreamBytes = Math.max(MIN_DEFERRED_STREAM_BYTES, maxDataFrameBytes);
+        this.maxDeferredConnectionBytes = Math.max(MIN_DEFERRED_CONNECTION_BYTES, maxDataFrameBytes);
     }
 
     /**
@@ -156,6 +170,12 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         return ordinary != null && !ordinary.endReceived;
     }
 
+    boolean hasDeferred(int streamId) {
+        Http2Stream stream = connection.stream(streamId);
+        OrdinaryState ordinary = stream == null ? null : stream.getProperty(ordinaryKey);
+        return ordinary != null && !ordinary.deferred.isEmpty();
+    }
+
     IngressGrant acquireOrQueue(int streamId, int payloadLength, Runnable wake) throws Http2Exception {
         Http2Stream stream = connection.stream(streamId);
         OrdinaryState ordinary = stream == null ? null : stream.getProperty(ordinaryKey);
@@ -171,20 +191,22 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         }
     }
 
-    void enterFrame(IngressGrant grant, Http2Exception admissionFailure) {
-        if (activeFrameGrant != null || activeFrameAdmissionFailure != null) {
+    void enterFrame(IngressGrant grant, Http2Exception admissionFailure, boolean deferred) {
+        if (activeFrameGrant != null || activeFrameAdmissionFailure != null || activeFrameDeferred) {
             throw new IllegalStateException("Nested HTTP/2 ingress grant");
         }
         activeFrameGrant = grant;
         activeFrameAdmissionFailure = admissionFailure;
+        activeFrameDeferred = deferred;
     }
 
-    void exitFrame(IngressGrant grant, Http2Exception admissionFailure) {
-        if (activeFrameGrant != grant || activeFrameAdmissionFailure != admissionFailure) {
+    void exitFrame(IngressGrant grant, Http2Exception admissionFailure, boolean deferred) {
+        if (activeFrameGrant != grant || activeFrameAdmissionFailure != admissionFailure || activeFrameDeferred != deferred) {
             throw new IllegalStateException("HTTP/2 ingress grant changed during frame decode");
         }
         activeFrameGrant = null;
         activeFrameAdmissionFailure = null;
+        activeFrameDeferred = false;
     }
 
     void cancelWait() {
@@ -193,6 +215,112 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         if (ordinaryResources != null && wake != null) {
             ordinaryResources.removeIngressWaiter(wake);
         }
+    }
+
+    void cancelWaitIfIdle() {
+        if (deferredOrdinary.isEmpty()) {
+            cancelWait();
+        }
+    }
+
+    /** Retry one DATA frame per waiting stream, leaving other streams eligible on this connection. */
+    void drainDeferred() {
+        boolean progressed;
+        do {
+            progressed = false;
+            int waiting = deferredOrdinary.size();
+            for (int i = 0; i < waiting; i++) {
+                OrdinaryState ordinary = deferredOrdinary.removeFirst();
+                if (ordinary.aborted || ordinary.deferred.isEmpty()) {
+                    clearDeferred(ordinary);
+                    continue;
+                }
+                DeferredData pending = ordinary.deferred.peekFirst();
+                IngressGrant grant = null;
+                boolean removed = false;
+                try {
+                    if (pending.length > 0) {
+                        grant = acquireOrQueue(ordinary.stream.id(), pending.length, ingressWake);
+                        if (grant == null) {
+                            deferredOrdinary.addLast(ordinary);
+                            continue;
+                        }
+                    }
+                    ordinary.deferred.removeFirst();
+                    ordinary.deferredBytes -= pending.length;
+                    deferredConnectionBytes -= pending.length;
+                    deferredConnectionFrames--;
+                    removed = true;
+                    ordinaryResources.releaseDeferred(pending.length);
+
+                    replayingDeferred = true;
+                    enterFrame(grant, null, false);
+                    try {
+                        int credit = onOrdinaryData(pending.ctx, ordinary.stream, ordinary,
+                                        pending.data == null ? Unpooled.EMPTY_BUFFER : pending.data, 0, pending.endOfStream);
+                        if (credit > 0 && connection.local().flowController().consumeBytes(ordinary.stream, credit)) {
+                            pending.ctx.flush();
+                        }
+                    } finally {
+                        exitFrame(grant, null, false);
+                        replayingDeferred = false;
+                    }
+                    progressed = true;
+                    if (!ordinary.deferred.isEmpty()) {
+                        deferredOrdinary.addLast(ordinary);
+                    } else if (ordinary.deferredTrailerEnd) {
+                        ordinary.deferredTrailerEnd = false;
+                        finishOrdinary(pending.ctx, ordinary.stream, ordinary);
+                    }
+                } catch (Http2Exception failure) {
+                    resetDeferredStream(pending.ctx, ordinary, failure.error().code(), failure);
+                } catch (RuntimeException failure) {
+                    resetDeferredStream(pending.ctx, ordinary, Http2Error.INTERNAL_ERROR.code(), failure);
+                } finally {
+                    if (removed && pending.data != null) {
+                        pending.data.release();
+                    }
+                    if (grant != null) {
+                        grant.close();
+                    }
+                }
+            }
+        } while (progressed && !deferredOrdinary.isEmpty());
+        cancelWaitIfIdle();
+    }
+
+    void closeDeferred() {
+        while (!deferredOrdinary.isEmpty()) {
+            OrdinaryState ordinary = deferredOrdinary.peekFirst();
+            abortOrdinary(ordinary.stream, ordinary, new IllegalStateException("HTTP/2 connection closed"));
+        }
+    }
+
+    private void resetDeferredStream(ChannelHandlerContext ctx, OrdinaryState ordinary,
+                                     long errorCode, Throwable failure) {
+        abortOrdinary(ordinary.stream, ordinary, failure);
+        Http2ConnectionHandler handler = ctx.pipeline().get(Http2ConnectionHandler.class);
+        if (handler != null && ctx.channel().isActive()) {
+            handler.resetStream(ctx, ordinary.stream.id(), errorCode, ctx.newPromise())
+                            .addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
+            ctx.flush();
+        }
+    }
+
+    private void clearDeferred(OrdinaryState ordinary) {
+        deferredOrdinary.remove(ordinary);
+        DeferredData pending;
+        while ((pending = ordinary.deferred.pollFirst()) != null) {
+            deferredConnectionBytes -= pending.length;
+            deferredConnectionFrames--;
+            ordinaryResources.releaseDeferred(pending.length);
+            if (pending.data != null) {
+                pending.data.release();
+            }
+        }
+        ordinary.deferredBytes = 0;
+        ordinary.deferredTrailerEnd = false;
+        cancelWaitIfIdle();
     }
 
     @Override
@@ -289,7 +417,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
             }
             HttpRequest headers = new DefaultHttpRequest(message.protocolVersion(), ((HttpRequest) message).method(),
                             ((HttpRequest) message).uri(), message.headers().copy());
-            OrdinaryState ordinary = new OrdinaryState(headers, declaredLength);
+            OrdinaryState ordinary = new OrdinaryState(stream, headers, declaredLength);
             spool = ordinaryResources.tryOpenStream(maxRequestContentLength >= 0 ? maxRequestContentLength : Long.MAX_VALUE,
                             ordinaryPendingBytes, maxDataFrameBytes,
                             (settledBytes, failure) -> onOrdinaryChunkSettled(ctx, stream, ordinary, settledBytes, failure));
@@ -339,13 +467,19 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
                             "DATA received after HTTP/2 request END_STREAM");
         }
         int length = data.readableBytes();
-        long bytes = ordinary.spool.acceptedBytes();
-        if (bytes > Long.MAX_VALUE - length
+        long accepted = ordinary.spool.acceptedBytes();
+        long bytes = accepted + ordinary.deferredBytes;
+        if (accepted > Long.MAX_VALUE - ordinary.deferredBytes
+                        || bytes > Long.MAX_VALUE - length
                         || (maxRequestContentLength >= 0 && bytes > maxRequestContentLength - length)) {
             abortOrdinary(stream, ordinary, new IllegalStateException("HTTP/2 body limit exceeded"));
             throw Http2Exception.streamError(streamId, Http2Error.ENHANCE_YOUR_CALM,
                             "Content length exceeded max of %d for stream id %d",
                             maxRequestContentLength >= 0 ? maxRequestContentLength : Long.MAX_VALUE, streamId);
+        }
+
+        if (!replayingDeferred && (activeFrameDeferred || !ordinary.deferred.isEmpty())) {
+            return deferOrdinaryData(ctx, stream, ordinary, data, padding, endOfStream);
         }
 
         int earlyCredit = endOfStream ? 0 : Math.min(length, ORDINARY_EARLY_CREDIT_MAX_BYTES - ordinary.earlyCreditGranted);
@@ -381,6 +515,59 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
             }
         }
         return padding + earlyCredit;
+    }
+
+    private int deferOrdinaryData(ChannelHandlerContext ctx, Http2Stream stream, OrdinaryState ordinary,
+                                  ByteBuf data, int padding, boolean endOfStream) throws Http2Exception {
+        int length = data.readableBytes();
+        if (length == 0 && !endOfStream) {
+            return padding;
+        }
+        if (length > maxDeferredStreamBytes - ordinary.deferredBytes
+                        || length > maxDeferredConnectionBytes - deferredConnectionBytes
+                        || ordinary.deferred.size() >= MAX_DEFERRED_STREAM_FRAMES
+                        || deferredConnectionFrames >= MAX_DEFERRED_CONNECTION_FRAMES
+                        || !ordinaryResources.tryReserveDeferred(length)) {
+            abortOrdinary(stream, ordinary, new IllegalStateException("HTTP/2 deferred DATA capacity exceeded"));
+            throw Http2Exception.streamError(stream.id(), Http2Error.ENHANCE_YOUR_CALM,
+                            "HTTP/2 deferred DATA capacity exceeded for stream id %d", stream.id());
+        }
+        ByteBuf copy = null;
+        boolean queued = false;
+        try {
+            if (length > 0) {
+                copy = Unpooled.buffer(length, length);
+                copy.writeBytes(data, data.readerIndex(), length);
+            }
+            if (ordinary.deferred.isEmpty()) {
+                deferredOrdinary.addLast(ordinary);
+            }
+            ordinary.deferred.addLast(new DeferredData(ctx, copy, length, endOfStream));
+            queued = true;
+            ordinary.deferredBytes += length;
+            deferredConnectionBytes += length;
+            deferredConnectionFrames++;
+            return padding; // Netty retains stream DATA credit until the body owner accepts it.
+        } catch (RuntimeException failure) {
+            if (!queued) {
+                if (copy != null) {
+                    copy.release();
+                }
+                ordinaryResources.releaseDeferred(length);
+            }
+            abortOrdinary(stream, ordinary, failure);
+            throw Http2Exception.streamError(stream.id(), Http2Error.INTERNAL_ERROR, failure,
+                            "HTTP/2 deferred DATA failed for stream id %d", stream.id());
+        } catch (Error failure) {
+            if (!queued) {
+                if (copy != null) {
+                    copy.release();
+                }
+                ordinaryResources.releaseDeferred(length);
+            }
+            abortOrdinary(stream, ordinary, failure);
+            throw failure;
+        }
     }
 
     private void onOrdinaryChunkSettled(ChannelHandlerContext ctx, Http2Stream stream,
@@ -494,7 +681,9 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
             abortOrdinary(stream, ordinary, failure);
             throw failure;
         }
-        if (endOfStream) {
+        if (endOfStream && !ordinary.deferred.isEmpty()) {
+            ordinary.deferredTrailerEnd = true;
+        } else if (endOfStream) {
             try {
                 finishOrdinary(ctx, stream, ordinary);
             } catch (Http2Exception failure) {
@@ -597,6 +786,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     }
 
     private void abortOrdinary(Http2Stream stream, OrdinaryState ordinary, Throwable cause) {
+        clearDeferred(ordinary);
         if (!ordinary.aborted && !ordinary.published) {
             ordinary.aborted = true;
             if (stream.getProperty(ordinaryKey) == ordinary) {
@@ -765,8 +955,12 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     }
 
     private static final class OrdinaryState {
+        final Http2Stream stream;
         final HttpRequest headers;
         final long declaredLength;
+        final ArrayDeque<DeferredData> deferred = new ArrayDeque<>();
+        int deferredBytes;
+        boolean deferredTrailerEnd;
         volatile H2BodySpool spool;
         HttpHeaders trailers;
         ChannelFuture continueWrite;
@@ -779,9 +973,24 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         Throwable chunkFailure;
         boolean creditDrainScheduled;
 
-        OrdinaryState(HttpRequest headers, long declaredLength) {
+        OrdinaryState(Http2Stream stream, HttpRequest headers, long declaredLength) {
+            this.stream = stream;
             this.headers = headers;
             this.declaredLength = declaredLength;
+        }
+    }
+
+    private static final class DeferredData {
+        final ChannelHandlerContext ctx;
+        final ByteBuf data;
+        final int length;
+        final boolean endOfStream;
+
+        DeferredData(ChannelHandlerContext ctx, ByteBuf data, int length, boolean endOfStream) {
+            this.ctx = ctx;
+            this.data = data;
+            this.length = length;
+            this.endOfStream = endOfStream;
         }
     }
 

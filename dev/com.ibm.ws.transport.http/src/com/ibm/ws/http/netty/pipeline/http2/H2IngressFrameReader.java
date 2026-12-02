@@ -19,8 +19,9 @@ import io.netty.handler.codec.http2.Http2FrameReader;
 /**
  * Places ordinary spool admission immediately before the stock HTTP/2 frame reader.
  * Netty's Http2ConnectionHandler still owns ByteToMessageDecoder cumulation and
- * protocol validation. A zero-consumption WAIT makes that decoder retain the
- * frame and stop its decode loop, even when later frames share the same ByteBuf.
+ * protocol validation. If the ordinary spool cannot admit DATA, its listener
+ * keeps a bounded copy while the stock decoder continues with later streams
+ * and connection control frames.
  */
 final class H2IngressFrameReader implements Http2FrameReader {
     private static final int FRAME_HEADER_BYTES = 9;
@@ -28,13 +29,11 @@ final class H2IngressFrameReader implements Http2FrameReader {
 
     private final Http2FrameReader delegate;
     private final LibertyInboundHttp2ToHttpAdapter admission;
-    private final H2ReadGate readGate;
     private final Runnable wake;
 
     H2IngressFrameReader(Http2FrameReader delegate, LibertyInboundHttp2ToHttpAdapter admission, H2ReadGate readGate) {
         this.delegate = delegate;
         this.admission = admission;
-        this.readGate = readGate;
         this.wake = readGate::onBudgetAvailable;
         readGate.setAdmission(admission);
     }
@@ -65,36 +64,38 @@ final class H2IngressFrameReader implements Http2FrameReader {
 
         IngressGrant frameGrant = null;
         Http2Exception admissionFailure = null;
+        boolean deferFrame = false;
         if (type == DATA_TYPE && payloadLength > 0 && admission.isOrdinary(streamId)) {
-            // The failed capacity check and waiter registration share one lock.
-            try {
-                frameGrant = admission.acquireOrQueue(streamId, payloadLength, wake);
-            } catch (Http2Exception failure) {
-                // Let the stock decoder account for this DATA before the adapter
-                // resets the failed stream. Skipping it here loses connection credit.
-                admissionFailure = failure;
+            if (admission.hasDeferred(streamId)) {
+                deferFrame = true; // DATA on one stream must reach its body owner in order.
+            } else {
+                // The failed capacity check and waiter registration share one lock.
+                try {
+                    frameGrant = admission.acquireOrQueue(streamId, payloadLength, wake);
+                } catch (Http2Exception failure) {
+                    // Let the stock decoder account for this DATA before the adapter
+                    // resets the failed stream. Skipping it here loses connection credit.
+                    admissionFailure = failure;
+                }
+                deferFrame = frameGrant == null && admissionFailure == null;
             }
-            if (frameGrant == null && admissionFailure == null) {
-                readGate.park();
-                return; // Consume zero: ByteToMessageDecoder retains this complete frame.
-            }
-            admission.cancelWait();
         }
 
         try {
             ByteBuf oneFrame = input.readSlice(frameBytes);
-            admission.enterFrame(frameGrant, admissionFailure);
+            admission.enterFrame(frameGrant, admissionFailure, deferFrame);
             try {
                 // The stock reader sees exactly one complete frame and keeps all
                 // SETTINGS, HPACK, padding, continuation and error semantics.
                 delegate.readFrame(ctx, oneFrame, listener);
             } finally {
-                admission.exitFrame(frameGrant, admissionFailure);
+                admission.exitFrame(frameGrant, admissionFailure, deferFrame);
             }
         } finally {
             if (frameGrant != null) {
                 frameGrant.close(); // releases only the untransferred remainder
             }
+            admission.cancelWaitIfIdle();
         }
     }
 
@@ -106,6 +107,7 @@ final class H2IngressFrameReader implements Http2FrameReader {
     @Override
     public void close() {
         admission.cancelWait();
+        admission.closeDeferred();
         delegate.close();
     }
 }
