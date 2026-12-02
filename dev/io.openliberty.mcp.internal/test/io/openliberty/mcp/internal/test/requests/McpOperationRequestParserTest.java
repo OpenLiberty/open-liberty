@@ -29,6 +29,7 @@ import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.skyscreamer.jsonassert.JSONCompareMode.STRICT;
@@ -51,6 +52,7 @@ import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.McpRequestTracker;
 import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.config.McpConfig;
+import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpResponseException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
@@ -142,7 +144,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("requestTo", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
@@ -241,7 +243,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertEquals("acceptHeader", "badValue1", partialRequest.acceptHeader());
         assertEquals("protocolVersion", null, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertEquals("sessionId", new McpSessionId("badValue3"), partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
@@ -264,7 +266,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_03_26, partialRequest.protocolVersion());
-        assertFalse("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
@@ -285,7 +287,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
@@ -306,7 +308,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
@@ -326,7 +328,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
@@ -346,7 +348,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(validRequestFor(json));
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
@@ -365,7 +367,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(validRequestFor(json));
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
@@ -385,7 +387,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(validRequestFor(json));
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
@@ -405,7 +407,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(validRequestFor(json));
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
@@ -425,7 +427,7 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(validRequestFor(json));
         assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertTrue("protocolVersionHeaderPresent", partialRequest.protocolVersionHeaderPresent());
+        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
         assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
 
@@ -485,6 +487,28 @@ public class McpOperationRequestParserTest {
         var partialRequest = parser.preParse(req);
         assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpResponseException.class)
                                                                     .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+    }
+
+    @Test
+    public void testParseInvalidProtocolVersionHeaderBeta() throws IOException {
+        betaProperty.set(true);
+        String json = """
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "5",
+                            "method": "ping"
+                        }
+                        """;
+        var req = new MockHttpServletRequest(json);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, "badValue1");
+        var partialRequest = parser.preParse(req);
+        assertThrows(() -> parser.parse(partialRequest),
+                     exception().ofType(HttpAwareJSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST)))
+                                .and(hasProperty("data", equalTo(Map.of("supported", List.of("2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"),
+                                                                        "requested", "badValue1")))));
     }
 
     @Test

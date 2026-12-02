@@ -50,8 +50,8 @@ public class HeaderProtocolVersionValidationTest {
 
             return new McpOperationPartialRequest(
                                                   null,
+                                                  McpProtocolVersion.V_2026_07_28.getVersion(),
                                                   McpProtocolVersion.V_2026_07_28,
-                                                  true,
                                                   null,
                                                   requestTo,
                                                   null,

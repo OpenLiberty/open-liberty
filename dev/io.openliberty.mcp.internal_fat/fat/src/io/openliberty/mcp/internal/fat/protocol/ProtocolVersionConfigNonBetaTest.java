@@ -17,6 +17,7 @@ import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.a
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertEchoAccepted;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertEchoRejected;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.initializeAndGetProtocolVersion;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.Kind.GA;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -111,14 +112,14 @@ public class ProtocolVersionConfigNonBetaTest {
 
     @Test
     public void testUnknownVersionStillRejected() throws Exception {
-        assertEchoRejected(serverLifecycle.getServer(), RESTRICTED_APP, "2022-02-02", ALL_VERSIONS);
+        assertEchoRejected(serverLifecycle.getServer(), RESTRICTED_APP, "2022-02-02", ALL_VERSIONS, GA);
     }
 
     @Test
     public void testVersionNewerThanDefaultMaximumIsRejected() throws Exception {
         // 2026-07-28 is a beta version, so it is not available when the runtime is not beta.
         // It is also above 2025-11-25, the maximum used when the runtime is not beta.
-        assertEchoRejected(serverLifecycle.getServer(), RESTRICTED_APP, V_2026_07_28, ALL_VERSIONS);
+        assertEchoRejected(serverLifecycle.getServer(), RESTRICTED_APP, V_2026_07_28, ALL_VERSIONS, GA);
     }
 
     @Test
@@ -155,7 +156,7 @@ public class ProtocolVersionConfigNonBetaTest {
         assertEchoAccepted(serverLifecycle.getServer(), LATEST_APP, V_2025_03_26);
         assertEchoAccepted(serverLifecycle.getServer(), LATEST_APP, V_2025_11_25);
         assertEchoAccepted(serverLifecycle.getServer(), LATEST_APP, null);
-        assertEchoRejected(serverLifecycle.getServer(), LATEST_APP, V_2026_07_28, ALL_VERSIONS);
+        assertEchoRejected(serverLifecycle.getServer(), LATEST_APP, V_2026_07_28, ALL_VERSIONS, GA);
         assertEquals(V_2025_11_25, initializeAndGetProtocolVersion(serverLifecycle.getServer(), LATEST_APP, V_2026_07_28));
     }
 }

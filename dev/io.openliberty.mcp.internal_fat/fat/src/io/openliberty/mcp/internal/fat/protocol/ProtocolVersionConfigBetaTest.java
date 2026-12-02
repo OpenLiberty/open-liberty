@@ -23,6 +23,7 @@ import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.a
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.delete;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.initialize;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.initializeAndGetProtocolVersion;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.Kind.BETA;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -134,22 +135,22 @@ public class ProtocolVersionConfigBetaTest {
 
     @Test
     public void testDefaultRejectsUnknownVersion() throws Exception {
-        assertEchoRejected(server, DEFAULT_APP, "2022-02-02", ALL_VERSIONS);
+        assertEchoRejected(server, DEFAULT_APP, "2022-02-02", ALL_VERSIONS, BETA);
     }
 
     @Test
     public void testSingleVersionRange() throws Exception {
         assertEchoAccepted(server, SINGLE_VERSION_APP, V_2025_06_18);
-        assertEchoRejected(server, SINGLE_VERSION_APP, V_2025_03_26, V_2025_06_18);
-        assertEchoRejected(server, SINGLE_VERSION_APP, V_2025_11_25, V_2025_06_18);
-        assertEchoRejected(server, SINGLE_VERSION_APP, V_2026_07_28, V_2025_06_18);
-        assertEchoRejected(server, SINGLE_VERSION_APP, "2022-02-02", V_2025_06_18);
+        assertEchoRejected(server, SINGLE_VERSION_APP, V_2025_03_26, V_2025_06_18, BETA);
+        assertEchoRejected(server, SINGLE_VERSION_APP, V_2025_11_25, V_2025_06_18, BETA);
+        assertEchoRejected(server, SINGLE_VERSION_APP, V_2026_07_28, V_2025_06_18, BETA);
+        assertEchoRejected(server, SINGLE_VERSION_APP, "2022-02-02", V_2025_06_18, BETA);
     }
 
     @Test
     public void testMissingHeaderRejectedWhenDefaultVersionNotInRange() throws Exception {
         // A missing header is interpreted as 2025-03-26, which is below the minimum
-        assertEchoRejected(server, SINGLE_VERSION_APP, null, V_2025_06_18);
+        assertEchoRejected(server, SINGLE_VERSION_APP, null, V_2025_06_18, BETA);
     }
 
     @Test
@@ -176,9 +177,9 @@ public class ProtocolVersionConfigBetaTest {
     public void testInitializeWithHeaderOutOfRangeIsRejected() throws Exception {
         // A header which names a version outside the range is rejected even on initialize, because the header
         // is checked before the request is processed. Only a missing header is exempt.
-        assertInitializeRejected(server, SINGLE_VERSION_APP, V_2025_11_25, V_2025_06_18, V_2025_06_18);
-        assertInitializeRejected(server, SINGLE_VERSION_APP, V_2025_03_26, V_2025_06_18, V_2025_06_18);
-        assertInitializeRejected(server, SINGLE_VERSION_APP, "2022-02-02", V_2025_06_18, V_2025_06_18);
+        assertInitializeRejected(server, SINGLE_VERSION_APP, V_2025_11_25, V_2025_06_18, V_2025_06_18, BETA);
+        assertInitializeRejected(server, SINGLE_VERSION_APP, V_2025_03_26, V_2025_06_18, V_2025_06_18, BETA);
+        assertInitializeRejected(server, SINGLE_VERSION_APP, "2022-02-02", V_2025_06_18, V_2025_06_18, BETA);
     }
 
     @Test
@@ -187,8 +188,8 @@ public class ProtocolVersionConfigBetaTest {
         assertEchoAccepted(server, MINIMUM_ONLY_APP, V_2025_06_18);
         assertEchoAccepted(server, MINIMUM_ONLY_APP, V_2025_11_25);
         assertEchoAccepted(server, MINIMUM_ONLY_APP, V_2026_07_28);
-        assertEchoRejected(server, MINIMUM_ONLY_APP, V_2025_03_26, supported);
-        assertEchoRejected(server, MINIMUM_ONLY_APP, null, supported);
+        assertEchoRejected(server, MINIMUM_ONLY_APP, V_2025_03_26, supported, BETA);
+        assertEchoRejected(server, MINIMUM_ONLY_APP, null, supported, BETA);
         assertEquals(V_2025_11_25, initializeAndGetProtocolVersion(server, MINIMUM_ONLY_APP, V_2025_11_25));
     }
 
@@ -198,8 +199,8 @@ public class ProtocolVersionConfigBetaTest {
         assertEchoAccepted(server, MAXIMUM_ONLY_APP, V_2025_03_26);
         assertEchoAccepted(server, MAXIMUM_ONLY_APP, V_2025_06_18);
         assertEchoAccepted(server, MAXIMUM_ONLY_APP, null);
-        assertEchoRejected(server, MAXIMUM_ONLY_APP, V_2025_11_25, supported);
-        assertEchoRejected(server, MAXIMUM_ONLY_APP, V_2026_07_28, supported);
+        assertEchoRejected(server, MAXIMUM_ONLY_APP, V_2025_11_25, supported, BETA);
+        assertEchoRejected(server, MAXIMUM_ONLY_APP, V_2026_07_28, supported, BETA);
         assertEquals(V_2025_06_18, initializeAndGetProtocolVersion(server, MAXIMUM_ONLY_APP, V_2025_11_25));
     }
 
@@ -207,10 +208,10 @@ public class ProtocolVersionConfigBetaTest {
     public void testLatestSelectsNewestVersion() throws Exception {
         // latest is the newest version the runtime supports
         assertEchoAccepted(server, LATEST_APP, V_2026_07_28);
-        assertEchoRejected(server, LATEST_APP, V_2025_11_25, V_2026_07_28);
-        assertEchoRejected(server, LATEST_APP, V_2025_06_18, V_2026_07_28);
-        assertEchoRejected(server, LATEST_APP, V_2025_03_26, V_2026_07_28);
-        assertEchoRejected(server, LATEST_APP, null, V_2026_07_28);
+        assertEchoRejected(server, LATEST_APP, V_2025_11_25, V_2026_07_28, BETA);
+        assertEchoRejected(server, LATEST_APP, V_2025_06_18, V_2026_07_28, BETA);
+        assertEchoRejected(server, LATEST_APP, V_2025_03_26, V_2026_07_28, BETA);
+        assertEchoRejected(server, LATEST_APP, null, V_2026_07_28, BETA);
         assertEquals(V_2026_07_28, initializeAndGetProtocolVersion(server, LATEST_APP, V_2025_03_26));
     }
 
@@ -252,8 +253,8 @@ public class ProtocolVersionConfigBetaTest {
         assertEchoAccepted(server, INVALID_MAXIMUM_APP, V_2025_06_18);
         assertEchoAccepted(server, INVALID_MAXIMUM_APP, V_2025_11_25);
         assertEchoAccepted(server, INVALID_MAXIMUM_APP, V_2026_07_28);
-        assertEchoRejected(server, INVALID_MAXIMUM_APP, V_2025_03_26, supported);
-        assertEchoRejected(server, INVALID_MAXIMUM_APP, null, supported);
+        assertEchoRejected(server, INVALID_MAXIMUM_APP, V_2025_03_26, supported, BETA);
+        assertEchoRejected(server, INVALID_MAXIMUM_APP, null, supported, BETA);
     }
 
     @Test
@@ -275,8 +276,8 @@ public class ProtocolVersionConfigBetaTest {
     @Test
     public void testSurroundingWhitespaceIsIgnored() throws Exception {
         assertEchoAccepted(server, WHITESPACE_APP, V_2025_06_18);
-        assertEchoRejected(server, WHITESPACE_APP, V_2025_03_26, V_2025_06_18);
-        assertEchoRejected(server, WHITESPACE_APP, V_2025_11_25, V_2025_06_18);
+        assertEchoRejected(server, WHITESPACE_APP, V_2025_03_26, V_2025_06_18, BETA);
+        assertEchoRejected(server, WHITESPACE_APP, V_2025_11_25, V_2025_06_18, BETA);
     }
 
     @Test
@@ -290,7 +291,7 @@ public class ProtocolVersionConfigBetaTest {
                    server.findStringsInLogs("CWMCM0045E: The\\s+value is not valid for the maxProtocolVersion").isEmpty());
         // Same range as an application with nothing configured
         assertAllVersionsAccepted(EMPTY_VALUES_APP);
-        assertEchoRejected(server, EMPTY_VALUES_APP, "2022-02-02", ALL_VERSIONS);
+        assertEchoRejected(server, EMPTY_VALUES_APP, "2022-02-02", ALL_VERSIONS, BETA);
     }
 
     // ---- Stateful applications ----
@@ -325,17 +326,17 @@ public class ProtocolVersionConfigBetaTest {
         assertEchoAcceptedInSession(server, STATEFUL_APP, V_2025_11_25, sessionId);
 
         String supported = "2025-11-25, 2025-06-18";
-        assertEchoRejectedInSession(server, STATEFUL_APP, V_2025_03_26, sessionId, supported);
-        assertEchoRejectedInSession(server, STATEFUL_APP, V_2026_07_28, sessionId, supported);
-        assertEchoRejectedInSession(server, STATEFUL_APP, "2022-02-02", sessionId, supported);
+        assertEchoRejectedInSession(server, STATEFUL_APP, V_2025_03_26, sessionId, supported, BETA);
+        assertEchoRejectedInSession(server, STATEFUL_APP, V_2026_07_28, sessionId, supported, BETA);
+        assertEchoRejectedInSession(server, STATEFUL_APP, "2022-02-02", sessionId, supported, BETA);
         // A missing header is interpreted as 2025-03-26, which is below the minimum
-        assertEchoRejectedInSession(server, STATEFUL_APP, null, sessionId, supported);
+        assertEchoRejectedInSession(server, STATEFUL_APP, null, sessionId, supported, BETA);
     }
 
     @Test
     public void testStatefulInitializeWithHeaderOutOfRangeIsRejected() throws Exception {
-        assertInitializeRejected(server, STATEFUL_APP, V_2025_03_26, V_2025_11_25, "2025-11-25, 2025-06-18");
-        assertInitializeRejected(server, STATEFUL_APP, V_2026_07_28, V_2025_11_25, "2025-11-25, 2025-06-18");
+        assertInitializeRejected(server, STATEFUL_APP, V_2025_03_26, V_2025_11_25, "2025-11-25, 2025-06-18", BETA);
+        assertInitializeRejected(server, STATEFUL_APP, V_2026_07_28, V_2025_11_25, "2025-11-25, 2025-06-18", BETA);
     }
 
     // ---- Session DELETE requests ----
@@ -382,8 +383,8 @@ public class ProtocolVersionConfigBetaTest {
         try {
             // Initial range: only 2025-06-18
             assertEchoAccepted(server, DYNAMIC_APP, V_2025_06_18);
-            assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2025_06_18);
-            assertEchoRejected(server, DYNAMIC_APP, V_2025_03_26, V_2025_06_18);
+            assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2025_06_18, BETA);
+            assertEchoRejected(server, DYNAMIC_APP, V_2025_03_26, V_2025_06_18, BETA);
 
             // Widen the range
             updated = true;
@@ -391,12 +392,12 @@ public class ProtocolVersionConfigBetaTest {
             assertEchoAccepted(server, DYNAMIC_APP, V_2025_03_26);
             assertEchoAccepted(server, DYNAMIC_APP, V_2025_06_18);
             assertEchoAccepted(server, DYNAMIC_APP, V_2025_11_25);
-            assertEchoRejected(server, DYNAMIC_APP, V_2026_07_28, "2025-11-25, 2025-06-18, 2025-03-26");
+            assertEchoRejected(server, DYNAMIC_APP, V_2026_07_28, "2025-11-25, 2025-06-18, 2025-03-26", BETA);
 
             // Move to latest
             updateDynamicRange("latest", "latest");
             assertEchoAccepted(server, DYNAMIC_APP, V_2026_07_28);
-            assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2026_07_28);
+            assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2026_07_28, BETA);
             assertEquals(V_2026_07_28, initializeAndGetProtocolVersion(server, DYNAMIC_APP, V_2025_03_26));
 
             // An invalid range is reported, and the defaults are used instead of keeping the previous range.
@@ -413,7 +414,7 @@ public class ProtocolVersionConfigBetaTest {
             }
         }
         assertEchoAccepted(server, DYNAMIC_APP, V_2025_06_18);
-        assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2025_06_18);
+        assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2025_06_18, BETA);
     }
 
     private static void updateDynamicRange(String minimum, String maximum) throws Exception {

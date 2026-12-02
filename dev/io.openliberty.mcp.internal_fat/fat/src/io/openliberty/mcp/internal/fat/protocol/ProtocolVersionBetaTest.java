@@ -9,12 +9,12 @@
  *******************************************************************************/
 package io.openliberty.mcp.internal.fat.protocol;
 
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertUnsupportedProtocolVersionError;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static io.openliberty.mcp.internal.fat.utils.JsonRpcResponseMatcher.jsonRpcResponse;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
 import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
-import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThat;
 import static org.junit.Assert.assertTrue;
@@ -60,6 +60,8 @@ public class ProtocolVersionBetaTest {
     private static final String[] INVALID_VERSIONS = { "2026-07-29", "2026-7-28", "not-a-version" };
     private static final Map<String, Object> META_2026_07_28 = Map.of("io.modelcontextprotocol/protocolVersion", "2026-07-28",
                                                                       "io.modelcontextprotocol/clientCapabilities", Map.of());
+    /** The versions a beta runtime reports as supported: the beta version followed by the GA versions */
+    private static final String ALL_VERSIONS = "2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26";
 
     private static final String ECHO_REQUEST = """
                     {
@@ -154,9 +156,7 @@ public class ProtocolVersionBetaTest {
                                 .run()
                                 .body();
 
-        assertThat("Expected error message about invalid protocol version",
-                   response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-        assertSupportedValuesAreBetaAndGa(response);
+        assertUnsupportedProtocolVersionError("2022-02-02", response, ALL_VERSIONS);
     }
 
     /**
@@ -172,9 +172,7 @@ public class ProtocolVersionBetaTest {
                                     .run()
                                     .body();
 
-            assertThat("Expected error message about invalid protocol version for " + version,
-                       response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-            assertSupportedValuesAreBetaAndGa(response);
+            assertUnsupportedProtocolVersionError(version, response, ALL_VERSIONS);
         }
     }
 
