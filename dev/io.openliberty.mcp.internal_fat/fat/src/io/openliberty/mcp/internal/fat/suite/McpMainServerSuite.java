@@ -62,11 +62,27 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
  * between repeat runs. It runs as a standalone flat entry in {@code FATSuite} after
  * this suite completes.
  *
- * <p>The whole suite is run twice: once on a normal runtime and once on a beta runtime
- * ({@code -Dcom.ibm.ws.beta.edition=true}, see {@link BetaRepeatAction}). The server is started once per
- * repeat, so test classes still must not restart it. A test class which only makes sense in one of the two
- * repeats can be annotated with {@code @SkipForRepeat}, using {@link BetaRepeatAction#ID} to run it only on
- * a normal runtime or {@code SkipForRepeat.NO_MODIFICATION} to run it only on a beta runtime.
+ * <p>The whole suite is run three times:
+ * <ol>
+ * <li>on a normal runtime, with protocol version 2025-11-25,</li>
+ * <li>on a beta runtime ({@code -Dcom.ibm.ws.beta.edition=true}, see {@link BetaRepeatAction}), with protocol
+ * version 2025-11-25, and</li>
+ * <li>on a beta runtime, with protocol version 2026-07-28 (see {@link Mcp2026RepeatAction}).</li>
+ * </ol>
+ * The server is started once per repeat, so test classes still must not restart it. A test class which only
+ * makes sense in some of the repeats can be annotated with {@code @SkipForRepeat}:
+ * <ul>
+ * <li>{@link BetaRepeatAction#ID} and {@link Mcp2026RepeatAction#ID}: run only on a normal runtime</li>
+ * <li>{@code SkipForRepeat.NO_MODIFICATION}: run only on a beta runtime</li>
+ * <li>{@link Mcp2026RepeatAction#ID}: do not run with protocol version 2026-07-28</li>
+ * <li>{@code SkipForRepeat.NO_MODIFICATION} and {@link BetaRepeatAction#ID}: run only with protocol version
+ * 2026-07-28</li>
+ * </ul>
+ * {@code @SkipForRepeat} matches whole ids, so skipping {@link BetaRepeatAction#ID} does not skip
+ * {@link Mcp2026RepeatAction#ID}.
+ *
+ * <p>{@link io.openliberty.mcp.internal.fat.utils.McpClient} uses the protocol version of the current repeat
+ * automatically, so tests which use it run unchanged with every version.
  *
  * <p>{@link io.openliberty.mcp.internal.fat.tool.DeploymentProblemTest} and
  * {@link io.openliberty.mcp.internal.fat.tool.NoParamNameTest} are also excluded.
@@ -121,7 +137,8 @@ public class McpMainServerSuite {
      */
     @ClassRule
     public static RuleChain rules = RuleChain.outerRule(RepeatTests.withoutModification()
-                                                                   .andWith(new BetaRepeatAction()))
+                                                                   .andWith(new BetaRepeatAction())
+                                                                   .andWith(new Mcp2026RepeatAction()))
                                              .around(serverLifecycle);
 
 }

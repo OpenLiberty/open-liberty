@@ -33,6 +33,7 @@ import com.ibm.websphere.simplicity.config.Mcp;
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
+import io.openliberty.mcp.internal.fat.suite.Mcp2026RepeatAction;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 
 /**
@@ -47,7 +48,7 @@ import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
  * attributes are honoured.
  */
 @RunWith(FATRunner.class)
-@SkipForRepeat(BetaRepeatAction.ID)
+@SkipForRepeat({ BetaRepeatAction.ID, Mcp2026RepeatAction.ID })
 public class ProtocolVersionConfigNonBetaTest {
 
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.

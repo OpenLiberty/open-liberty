@@ -35,6 +35,7 @@ import componenttest.custom.junit.runner.FATRunner;
 import componenttest.topology.utils.HttpRequest;
 import io.openliberty.mcp.internal.fat.protocol.betaRequestApp.BetaRequestTools;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
+import io.openliberty.mcp.internal.fat.suite.Mcp2026RepeatAction;
 import io.openliberty.mcp.internal.fat.suite.McpMainServerSuite;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.JsonRpcResponse;
@@ -50,7 +51,7 @@ import io.openliberty.mcp.internal.fat.utils.ToolResponse;
  * {@link ProtocolVersionTest}.
  */
 @RunWith(FATRunner.class)
-@SkipForRepeat(SkipForRepeat.NO_MODIFICATION)
+@SkipForRepeat({ SkipForRepeat.NO_MODIFICATION, Mcp2026RepeatAction.ID })
 public class ProtocolVersionBetaTest {
 
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
