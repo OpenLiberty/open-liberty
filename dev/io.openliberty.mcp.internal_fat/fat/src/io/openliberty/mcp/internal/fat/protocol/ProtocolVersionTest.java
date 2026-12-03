@@ -12,7 +12,6 @@ package io.openliberty.mcp.internal.fat.protocol;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
-import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
 import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
@@ -192,11 +191,13 @@ public class ProtocolVersionTest {
     }
 
     /**
-     * Every GA version must still be accepted as a header on a session DELETE request on a non-beta runtime.
+     * Deleting a session must still work on a non-beta runtime with each GA version in the
+     * {@code MCP-Protocol-Version} header, and with no header. A repeated delete must then find no session.
      */
     @Test
     public void testSessionDeleteAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
-        for (String version : GA_VERSIONS) {
+        String[] versionsToTest = { GA_VERSIONS[0], GA_VERSIONS[1], GA_VERSIONS[2], null };
+        for (String version : versionsToTest) {
             McpRequest request = client.request("initialize", initializeParams());
             HttpRequest initRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                            .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
@@ -207,13 +208,8 @@ public class ProtocolVersionTest {
             String sessionId = initRequest.getResponseHeader(MCP_SESSION_ID);
             assertNotNull("Expected session ID for initialize", sessionId);
 
-            new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
-                                                                                 .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                 .requestProp(MCP_PROTOCOL_VERSION, version)
-                                                                                 .requestProp(MCP_SESSION_ID, sessionId)
-                                                                                 .method("DELETE")
-                                                                                 .expectCode(200)
-                                                                                 .run(String.class);
+            ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 200);
+            ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 404);
         }
     }
 
