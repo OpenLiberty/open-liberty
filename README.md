@@ -4,7 +4,7 @@
   <a href="https://openliberty.io/">
     <img src="https://github.com/OpenLiberty/logos/blob/main/combomark/png/OL_logo_green_on_white.png" alt="title" >
   </a>
-</p>
+</p> 
 <br />
 
 
