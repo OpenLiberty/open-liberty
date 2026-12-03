@@ -29,6 +29,7 @@ import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.skyscreamer.jsonassert.JSONAssert;
 
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
@@ -118,6 +119,174 @@ public class ProtocolVersionBetaTest {
                                       .run(ToolResponse.class);
 
         assertThat(response, toolResponse().withTextContent("Hello"));
+    }
+
+    /**
+     * {@code initialize} and {@code ping} do not exist in 2026-07-28, so they must fail as if they were unknown methods
+     * when a request says it is using 2026-07-28.
+     */
+    @Test
+    public void testRemovedRequestMethodsAreNotFoundInBetaProtocolVersion() throws Exception {
+        for (String method : new String[] { "initialize", "ping" }) {
+            String request = """
+                            {
+                              "jsonrpc": "2.0",
+                              "id": 1,
+                              "method": "%s",
+                              "params": {
+                                "_meta": {
+                                  "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                                }
+                              }
+                            }
+                            """.formatted(method);
+
+            String response = client.callMCPRaw(request)
+                                    .protocolVersion("2026-07-28")
+                                    .run()
+                                    .body();
+
+            String expected = """
+                            {
+                              "jsonrpc": "2.0",
+                              "id": 1,
+                              "error": {
+                                "code": -32601,
+                                "message": "Method not found",
+                                "data": ["%s not found"]
+                              }
+                            }
+                            """.formatted(method);
+            JSONAssert.assertEquals("Unexpected response for " + method, expected, response, true);
+        }
+    }
+
+    /**
+     * {@code notifications/initialized} does not exist in 2026-07-28, so it is treated as an unknown notification,
+     * which gets no response body.
+     */
+    @Test
+    public void testRemovedNotificationIsIgnoredInBetaProtocolVersion() throws Exception {
+        String notification = """
+                        {
+                          "jsonrpc": "2.0",
+                          "method": "notifications/initialized",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+
+        var response = client.callMCPRaw(notification)
+                             .protocolVersion("2026-07-28")
+                             .expectedStatus(202)
+                             .run();
+
+        assertTrue("Expected no response body but was: " + response.body(), response.body() == null || response.body().isBlank());
+    }
+
+    /**
+     * This application is stateful, but the methods removed in 2026-07-28 must be rejected as unknown methods
+     * before the missing-session check. Otherwise a request without a session would fail with HTTP 400 for the
+     * missing session instead of being treated as an unknown method.
+     */
+    @Test
+    public void testRemovedMethodsAreRejectedBeforeMissingSessionCheckInBetaProtocolVersion() throws Exception {
+        String ping = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "ping",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+        String pingResponse = client.callMCPRaw(ping)
+                                    .protocolVersion("2026-07-28")
+                                    .run()
+                                    .body();
+        JSONAssert.assertEquals("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "error": {
+                            "code": -32601,
+                            "message": "Method not found",
+                            "data": ["ping not found"]
+                          }
+                        }
+                        """, pingResponse, true);
+
+        String notification = """
+                        {
+                          "jsonrpc": "2.0",
+                          "method": "notifications/initialized",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+        var notificationResponse = client.callMCPRaw(notification)
+                                         .protocolVersion("2026-07-28")
+                                         .expectedStatus(202)
+                                         .run();
+        assertTrue("Expected no response body but was: " + notificationResponse.body(),
+                   notificationResponse.body() == null || notificationResponse.body().isBlank());
+    }
+
+    /**
+     * An invalid session id is reported before the method is checked, as for any other method,
+     * so a removed method with an invalid session id returns HTTP 404.
+     */
+    @Test
+    public void testRemovedMethodWithInvalidSessionReturns404InBetaProtocolVersion() throws Exception {
+        String ping = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "ping",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+        client.callMCPRaw(ping)
+              .sessionId("nonExistentSession")
+              .protocolVersion("2026-07-28")
+              .expectedStatus(404)
+              .run();
+    }
+
+    /**
+     * The methods removed in 2026-07-28 must still work in every earlier version on a beta runtime.
+     */
+    @Test
+    public void testRemovedMethodsStillWorkInGaProtocolVersionsOnBeta() throws Exception {
+        String ping = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "ping"
+                        }
+                        """;
+        for (String version : GA_VERSIONS) {
+            String response = client.callMCPRaw(ping)
+                                    .protocolVersion(version)
+                                    .run()
+                                    .body();
+
+            JSONAssert.assertEquals("Unexpected ping response for MCP-Protocol-Version " + version,
+                                    "{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {}}", response, true);
+        }
     }
 
     @Test
@@ -440,17 +609,4 @@ public class ProtocolVersionBetaTest {
         assertThat(response, toolResponse().withTextContent(expectedText));
     }
 
-    /**
-     * Asserts that the supported values listed in an unsupported-version error response are exactly the beta
-     * version followed by the GA versions, in order.
-     */
-    private static void assertSupportedValuesAreBetaAndGa(String response) {
-        String marker = "Supported values: ";
-        int start = response.indexOf(marker);
-        assertTrue("Expected the response to list the supported values but was: " + response, start >= 0);
-
-        String supportedValues = response.substring(start + marker.length()).trim();
-        assertEquals("Expected the supported values to be exactly the beta and GA versions",
-                     "2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26", supportedValues);
-    }
 }

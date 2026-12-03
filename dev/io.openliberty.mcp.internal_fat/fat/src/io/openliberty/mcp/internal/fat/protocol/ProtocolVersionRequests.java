@@ -279,7 +279,14 @@ public final class ProtocolVersionRequests {
         assertEquals("Unexpected supported versions in " + response, List.of(expectedSupportedValues.split(", ")), actual);
     }
 
-    private static void assertRejectedResponse(String protocolVersion, String response, String expectedSupportedValues) {
+    /**
+     * Asserts that a response is the error sent when the MCP-Protocol-Version header is not accepted.
+     *
+     * @param protocolVersion the value which was sent for the MCP-Protocol-Version header
+     * @param response the response body
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     */
+    public static void assertRejectedResponse(String protocolVersion, String response, String expectedSupportedValues) {
         assertThat("Expected error message about unsupported protocol version " + protocolVersion,
                    response, containsString(UNSUPPORTED_MESSAGE));
         assertThat("Expected error message to list the supported versions",
@@ -294,6 +301,13 @@ public final class ProtocolVersionRequests {
         return V_2026_07_28.equals(protocolVersion) ? ECHO_REQUEST_WITH_META_2026_07_28 : ECHO_REQUEST;
     }
 
+    /**
+     * Sends a POST request with a JSON body and expects the given HTTP status.
+     *
+     * @param protocolVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param sessionId the value for the Mcp-Session-Id header, or {@code null} to omit the header
+     * @return the response body
+     */
     private static String post(LibertyServer server, String appName, String protocolVersion, String sessionId, String body, int expectedCode) throws Exception {
         return newRequest(server, appName, protocolVersion, sessionId, body, expectedCode).run(String.class);
     }
