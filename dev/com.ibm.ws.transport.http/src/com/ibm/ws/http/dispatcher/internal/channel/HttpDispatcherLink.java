@@ -427,6 +427,11 @@ public class HttpDispatcherLink extends InboundApplicationLink implements HttpIn
         if (nettyContext.pipeline().get(HttpPipelineInitializer.HTTP_KEEP_ALIVE_HANDLER_NAME) == null || quiescing || requestTrailersRequireClose) {
             this.nettyContext.channel().close();
         } else {
+            // A refused or unsupported upgrade request skips setBodyComplete(), so body-done is
+            // never signalled and the next read is never scheduled. Signal it here.
+            if (this.isc != null && this.isc.isBodyComplete()) {
+                signalBodyDoneOnEventLoop();
+            }
             // Signal app-done so the lifecycle coordinator can perform isc.clear() once.
             signalAppDoneOnEventLoop();
         }
@@ -2091,21 +2096,35 @@ public class HttpDispatcherLink extends InboundApplicationLink implements HttpIn
             }
             // Signal body-done using the lifecycle captured at bind time to avoid
             // signalling exchange B's lifecycle after the link is recycled.
-            final ExchangeLifecycle lc = this.boundLifecycle;
-            if (lc != null && !this.isc.isNettyHttp2Request() && this.nettyContext != null) {
-                final ChannelHandlerContext capturedCtx = this.nettyContext;
-                if (capturedCtx.executor().inEventLoop()) {
-                    lc.signalBodyDone(capturedCtx);
-                } else {
-                    try {
-                        capturedCtx.executor().execute(() -> lc.signalBodyDone(capturedCtx));
-                    } catch (RejectedExecutionException ree) {
-                        // Event loop is shutting down; nothing further to do.
-                        if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
-                            Tr.debug(tc, "[LIFECYCLE] setBodyComplete: executor rejected, ch=" +
-                                capturedCtx.channel().id());
-                        }
-                    }
+            if (!this.isc.isNettyHttp2Request()) {
+                signalBodyDoneOnEventLoop();
+            }
+        }
+    }
+
+    /**
+     * Signals body-done on the {@link ExchangeLifecycle} captured at bind time.
+     * Using the captured instance avoids signalling a recycled exchange.
+     */
+    private void signalBodyDoneOnEventLoop() {
+        if (this.nettyContext == null) {
+            return;
+        }
+        final ChannelHandlerContext capturedCtx = this.nettyContext;
+        final ExchangeLifecycle lc = this.boundLifecycle;
+        if (lc == null) {
+            return;
+        }
+        if (capturedCtx.executor().inEventLoop()) {
+            lc.signalBodyDone(capturedCtx);
+        } else {
+            try {
+                capturedCtx.executor().execute(() -> lc.signalBodyDone(capturedCtx));
+            } catch (RejectedExecutionException ree) {
+                // Event loop is shutting down; channel will be closed independently.
+                if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                    Tr.debug(tc, "[LIFECYCLE] signalBodyDoneOnEventLoop: executor rejected, ch=" +
+                        capturedCtx.channel().id());
                 }
             }
         }
