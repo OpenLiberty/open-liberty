@@ -9,6 +9,7 @@
  *******************************************************************************/
 package io.openliberty.el60.fat.recordelresolver.servlets;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -16,6 +17,7 @@ import org.junit.Test;
 import componenttest.app.FATServlet;
 import componenttest.custom.junit.runner.Mode;
 import componenttest.custom.junit.runner.Mode.TestMode;
+import io.openliberty.el60.fat.recordelresolver.records.TestDataImpl;
 import io.openliberty.el60.fat.recordelresolver.records.TestRecordString;
 import io.openliberty.el60.fat.recordelresolver.records.TestRecordStringRecord;
 import jakarta.el.ELException;
@@ -35,6 +37,32 @@ public class EL60RecordELResolverTestServlet extends FATServlet {
 
     public EL60RecordELResolverTestServlet() {
         elp.defineBean("testRecordString", new TestRecordString("Test Data!"));
+        elp.defineBean("testDataGood", new TestDataImpl(1));
+        elp.defineBean("testDataBad", new TestDataImpl(0));
+    }
+
+    /**
+     * Test that a property defined by an interface implemented by a record (and which is not a record component)
+     * is resolved by the BeanELResolver when the RecordELResolver cannot find it.
+     *
+     * For example, #{data.good} should invoke isGood() on a record that implements an interface declaring isGood().
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testEL60RecordELResolver_InterfaceBeanProperty() throws Exception {
+        assertEquals("Expected isGood() to return true", Boolean.TRUE, elp.eval("testDataGood.good"));
+        assertEquals("Expected isGood() to return false", Boolean.FALSE, elp.eval("testDataBad.good"));
+    }
+
+    /**
+     * Test that record components are still resolved by the RecordELResolver for a record that also implements a bean style interface.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testEL60RecordELResolver_InterfaceRecordComponent() throws Exception {
+        assertEquals("Expected the record component to be resolved", Integer.valueOf(1), elp.eval("testDataGood.status"));
     }
 
     /**
