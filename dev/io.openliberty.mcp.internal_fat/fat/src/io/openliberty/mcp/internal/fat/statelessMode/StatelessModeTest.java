@@ -32,7 +32,6 @@ import java.util.concurrent.TimeUnit;
 
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
-import org.json.JSONObject;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Rule;
@@ -50,6 +49,7 @@ import componenttest.topology.utils.HttpRequest;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.tool.cancellationApp.CancellationTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
+import io.openliberty.mcp.internal.fat.utils.McpClient.McpDetailedAuthResponse;
 import io.openliberty.mcp.internal.fat.utils.McpClient.StateMode;
 import io.openliberty.mcp.internal.fat.utils.McpRequest;
 import io.openliberty.mcp.internal.fat.utils.ToolStatus;
@@ -97,37 +97,10 @@ public class StatelessModeTest extends FATServletClient {
 
     @Test
     public void testInitializeDoesNotReturnSessionIdInStatelessMode() throws Exception {
-        // Only used to build the request, which is sent with HttpRequest so that the response headers can be checked
         McpClient client = McpClient.builder(server, "/statelessModeTest").mode(StateMode.STATELESS).build();
-        McpRequest request = client.request("initialize", initializeParams(VALUE_MCP_PROTOCOL_VERSION, new JSONObject("""
-                        {
-                          "roots": {
-                            "listChanged": true
-                          },
-                          "sampling": {},
-                          "elicitation": {
-                            "form": {},
-                            "url": {}
-                          },
-                          "tasks": {
-                            "requests": {
-                              "elicitation": {
-                                "create": {}
-                              },
-                              "sampling": {
-                                "createMessage": {}
-                              }
-                            }
-                          }
-                        }
-                        """)));
+        McpRequest request = client.request("initialize", initializeParams());
 
-        HttpRequest httpRequest = new HttpRequest(server, ENDPOINT)
-                                                                   .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                   .requestProp(MCP_PROTOCOL_VERSION, VALUE_MCP_PROTOCOL_VERSION)
-                                                                   .jsonBody(request.toString())
-                                                                   .method("POST")
-                                                                   .expectCode(200);
+        McpDetailedAuthResponse response = client.callMCPRaw(request).run();
 
         String expectedResponse = """
                         {
@@ -148,12 +121,9 @@ public class StatelessModeTest extends FATServletClient {
                         }
                         """.formatted(request.getId());
 
-        String response = httpRequest.run(String.class);
+        JSONAssert.assertEquals(expectedResponse, response.body(), STRICT);
 
-        JSONAssert.assertEquals(expectedResponse, response, STRICT);
-
-        String sessionIdHeader = httpRequest.getResponseHeader("Mcp-Session-Id");
-        assertNull("Expected no session ID header in stateless mode", sessionIdHeader);
+        assertNull("Expected no session ID header in stateless mode", response.sessionId());
     }
 
     @Test

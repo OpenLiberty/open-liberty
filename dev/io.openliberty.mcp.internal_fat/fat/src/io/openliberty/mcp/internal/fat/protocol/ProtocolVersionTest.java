@@ -12,11 +12,14 @@ package io.openliberty.mcp.internal.fat.protocol;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
 import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThat;
 import static org.junit.Assert.assertTrue;
 
@@ -107,7 +110,7 @@ public class ProtocolVersionTest {
 
     @Test
     public void testInitializeDoesNotNeedMcpProtocolVersionHeader() throws Exception {
-        McpRequest request = client.request("initialize", initializeParams().put("rootUri", "file:/test/root"));
+        McpRequest request = client.request("initialize", initializeParams());
 
         HttpRequest httpRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                        .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
@@ -160,7 +163,7 @@ public class ProtocolVersionTest {
      */
     @Test
     public void testInitializeWithBetaProtocolVersionFallsBackOnNonBeta() throws Exception {
-        McpRequest request = client.request("initialize", initializeParams("2026-07-28"));
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", "2026-07-28"));
 
         String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
@@ -185,6 +188,32 @@ public class ProtocolVersionTest {
                                           .run(ToolResponse.class);
 
             assertThat("Unexpected response for MCP-Protocol-Version " + version, response, toolResponse().withTextContent("Hello"));
+        }
+    }
+
+    /**
+     * Every GA version must still be accepted as a header on a session DELETE request on a non-beta runtime.
+     */
+    @Test
+    public void testSessionDeleteAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
+        for (String version : GA_VERSIONS) {
+            McpRequest request = client.request("initialize", initializeParams());
+            HttpRequest initRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
+                                                                                                           .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
+                                                                                                           .jsonBody(request.toString())
+                                                                                                           .method("POST")
+                                                                                                           .expectCode(200);
+            initRequest.run(String.class);
+            String sessionId = initRequest.getResponseHeader(MCP_SESSION_ID);
+            assertNotNull("Expected session ID for initialize", sessionId);
+
+            new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
+                                                                                 .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
+                                                                                 .requestProp(MCP_PROTOCOL_VERSION, version)
+                                                                                 .requestProp(MCP_SESSION_ID, sessionId)
+                                                                                 .method("DELETE")
+                                                                                 .expectCode(200)
+                                                                                 .run(String.class);
         }
     }
 
@@ -277,7 +306,7 @@ public class ProtocolVersionTest {
     }
 
     private String initialize(String protocolVersion) throws Exception {
-        McpRequest request = client.request("initialize", initializeParams(protocolVersion));
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", protocolVersion));
 
         return new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                     .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)

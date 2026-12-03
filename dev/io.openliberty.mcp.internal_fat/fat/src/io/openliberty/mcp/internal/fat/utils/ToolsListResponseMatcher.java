@@ -89,7 +89,7 @@ public class ToolsListResponseMatcher extends TypeSafeDiagnosingMatcher<JsonRpcR
     public void describeTo(Description description) {
         description.appendText("a valid tools/list response");
         if (expectedTools != null) {
-            expectedTools.describeTo(description.appendText(" with "), "tools");
+            description.appendText(" with tools of ").appendDescriptionOf(expectedTools);
         }
     }
 

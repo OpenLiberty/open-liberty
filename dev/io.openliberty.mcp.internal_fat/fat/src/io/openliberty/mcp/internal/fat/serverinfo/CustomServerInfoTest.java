@@ -11,7 +11,6 @@ package io.openliberty.mcp.internal.fat.serverinfo;
 
 import static com.ibm.websphere.simplicity.ShrinkHelper.DeployOptions.SERVER_ONLY;
 import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
-import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_MCP_PROTOCOL_VERSION;
 import static org.junit.Assert.assertNotNull;
 
 import java.util.Collections;
@@ -100,7 +99,7 @@ public class CustomServerInfoTest {
     @Test
     @Mode(TestMode.FULL)
     public void testPartialServerInfoHandling() throws Exception {
-        McpRequest request = partialClient.request("initialize", initializeParams(VALUE_MCP_PROTOCOL_VERSION, new JSONObject()));
+        McpRequest request = partialClient.request("initialize", initializeParams().put("capabilities", new JSONObject()));
 
         String response = partialClient.callMCP(request.toString());
 
@@ -134,7 +133,7 @@ public class CustomServerInfoTest {
     @Test
     @Mode(TestMode.FULL)
     public void testFullyCustomServerInfoHandling() throws Exception {
-        McpRequest request = customClient.request("initialize", initializeParams(VALUE_MCP_PROTOCOL_VERSION, new JSONObject()));
+        McpRequest request = customClient.request("initialize", initializeParams().put("capabilities", new JSONObject()));
 
         String response = customClient.callMCP(request.toString());
 
@@ -171,7 +170,7 @@ public class CustomServerInfoTest {
     @Mode(TestMode.FULL)
     public void testDynamicServerInfoUpdate() throws Exception {
         // Verify initial serverInfo values from server.xml
-        McpRequest request = dynamicClient.request("initialize", initializeParams(VALUE_MCP_PROTOCOL_VERSION, new JSONObject()));
+        McpRequest request = dynamicClient.request("initialize", initializeParams().put("capabilities", new JSONObject()));
 
         String initialResponse = dynamicClient.callMCP(request.toString());
 
@@ -212,7 +211,7 @@ public class CustomServerInfoTest {
         // Create a new client which will automatically establish a new session
         try (McpClient newClient = McpClient.builder(server, "/dynamicServerInfoUpdateTest").build()) {
             newClient.initialize();
-            McpRequest updatedRequest = newClient.request("initialize", initializeParams(VALUE_MCP_PROTOCOL_VERSION, new JSONObject()));
+            McpRequest updatedRequest = newClient.request("initialize", initializeParams().put("capabilities", new JSONObject()));
             String updatedResponse = newClient.callMCP(updatedRequest.toString());
 
             String expectedUpdatedResponse = """

@@ -10,6 +10,7 @@
 package io.openliberty.mcp.internal.fat.utils;
 
 import org.hamcrest.Description;
+import org.hamcrest.SelfDescribing;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.skyscreamer.jsonassert.JSONCompare;
@@ -21,16 +22,15 @@ import org.skyscreamer.jsonassert.JSONCompareResult;
  * shared by {@link ToolResponseMatcher} and {@link ToolsListResponseMatcher} so that both
  * store, describe and compare their expectations in the same way.
  *
- * @param json        the expected JSON: a {@link JSONObject} or a {@link JSONArray}. Any other type
- *                        is not meaningful as it is only used as its JSON text
+ * @param json the expected JSON: a {@link JSONObject} or a {@link JSONArray}. Any other type
+ *     is not meaningful as it is only used as its JSON text
  * @param compareMode how strictly the actual JSON is compared with the expected JSON
  */
-record JsonExpectation(Object json, JSONCompareMode compareMode) {
+record JsonExpectation(Object json, JSONCompareMode compareMode) implements SelfDescribing {
 
-    /** Appends {@code <name> of <expected json> (<compare mode>)}, for the description of a matcher. */
-    void describeTo(Description description, String name) {
-        description.appendText(name).appendText(" of ").appendText(json.toString())
-                   .appendText(" (").appendText(compareMode.name()).appendText(")");
+    @Override
+    public void describeTo(Description description) {
+        description.appendText(json.toString()).appendText(" (").appendText(compareMode.name()).appendText(")");
     }
 
     /**
@@ -38,7 +38,7 @@ record JsonExpectation(Object json, JSONCompareMode compareMode) {
      *
      * @param actual the actual JSON, a {@link JSONObject} or a {@link JSONArray}
      * @return {@code null} if the actual JSON matches, otherwise a description of why it does not,
-     *         starting with {@code differed:} or {@code could not be compared:}
+     * starting with {@code differed:} or {@code could not be compared:}
      */
     String difference(Object actual) {
         try {

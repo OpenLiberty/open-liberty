@@ -312,7 +312,7 @@ public class ProtocolVersionBetaTest {
 
     @Test
     public void testInitializeNegotiatesBetaProtocolVersionOnBeta() throws Exception {
-        McpRequest request = client.request("initialize", initializeParams("2026-07-28"));
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", "2026-07-28"));
 
         String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
@@ -374,7 +374,7 @@ public class ProtocolVersionBetaTest {
     @Test
     public void testInitializeNegotiatesEachGaProtocolVersionOnBeta() throws Exception {
         for (String version : GA_VERSIONS) {
-            McpRequest request = client.request("initialize", initializeParams(version));
+            McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", version));
 
             String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                    .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)

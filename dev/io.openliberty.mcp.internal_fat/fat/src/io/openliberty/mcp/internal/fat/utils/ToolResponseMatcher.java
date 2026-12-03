@@ -205,15 +205,15 @@ public class ToolResponseMatcher extends TypeSafeDiagnosingMatcher<ToolResponse>
             joiner = " and ";
         }
         if (expectedContent != null) {
-            expectedContent.describeTo(description.appendText(joiner), "content");
+            description.appendText(joiner).appendText("content of ").appendDescriptionOf(expectedContent);
             joiner = " and ";
         }
         if (expectedStructuredContent != null) {
-            expectedStructuredContent.describeTo(description.appendText(joiner), "structured content");
+            description.appendText(joiner).appendText("structured content of ").appendDescriptionOf(expectedStructuredContent);
             joiner = " and ";
         }
         if (expectedCustomMeta != null) {
-            expectedCustomMeta.describeTo(description.appendText(joiner), "custom _meta");
+            description.appendText(joiner).appendText("custom _meta of ").appendDescriptionOf(expectedCustomMeta);
             joiner = " and ";
         }
         if (expectNoStructuredContent) {
