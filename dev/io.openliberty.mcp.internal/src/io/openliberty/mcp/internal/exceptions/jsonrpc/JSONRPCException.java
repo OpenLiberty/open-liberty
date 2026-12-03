@@ -12,10 +12,10 @@ package io.openliberty.mcp.internal.exceptions.jsonrpc;
 /**
  * Signals that a JSON-RPC error response should be returned for this request
  */
-public sealed class JSONRPCException extends McpResponseException permits MCPRequestValidationException {
+public sealed class JSONRPCException extends McpResponseException permits MCPRequestValidationException, HttpAwareJSONRPCException {
     private static final long serialVersionUID = 1L;
-    private JSONRPCErrorCode errorCode;
-    private Object data;
+    private final JSONRPCErrorCode errorCode;
+    private final Object data;
 
     public JSONRPCException(JSONRPCErrorCode errorCode, Object data) {
         this.errorCode = errorCode;
