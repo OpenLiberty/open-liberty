@@ -55,6 +55,7 @@ import io.openliberty.mcp.internal.requests.RequestId;
 import io.openliberty.mcp.internal.requests.parsing.CancellationNotificationParser;
 import io.openliberty.mcp.internal.requests.parsing.InitializeRequestParser;
 import io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser;
+import io.openliberty.mcp.internal.responses.McpDiscoverResult;
 import io.openliberty.mcp.internal.responses.McpInitializeResult;
 import io.openliberty.mcp.internal.responses.McpInitializeResult.ServerInfo;
 import io.openliberty.mcp.internal.security.Authorizer;
@@ -88,6 +89,7 @@ public class McpServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
     private static final TraceComponent tc = Tr.register(McpServlet.class);
     private static final int PAGE_SIZE = 20;
+    private static final ServerCapabilities SERVER_CAPABILITIES = ServerCapabilities.of(new Capabilities.Tools(false));
 
     @Inject
     BeanManager bm;
@@ -239,6 +241,9 @@ public class McpServlet extends HttpServlet {
             case PING -> {
                 ping(transport, metrics);
             }
+            case SERVER_DISCOVER -> {
+                serverDiscover(transport, metrics);
+            }
             case CANCELLED -> {
                 cancelRequest(transport, metrics);
             }
@@ -360,7 +365,8 @@ public class McpServlet extends HttpServlet {
         response = removeStructuredContentIfNotSupported(response, transport);
         if (TraceComponent.isAnyTracingEnabled() && tc.isEventEnabled()) {
             if (response.isError()) {
-                Tr.event(this, tc, "The tool method '" + toolCallRequest.tool().name() + "' returned the following error to the user: '" + extractToolResponseValue(response) + "'");
+                Tr.event(this, tc,
+                         "The tool method '" + toolCallRequest.tool().name() + "' returned the following error to the user: '" + extractToolResponseValue(response) + "'");
             } else {
                 Tr.event(this, tc, "The tool method '" + toolCallRequest.tool().name() + "' returned: '" + extractToolResponseValue(response) + "'");
             }
@@ -634,9 +640,8 @@ public class McpServlet extends HttpServlet {
         McpSession session = sessionStores.getCurrent().createSession(userId, sessionMetrics, request.clientInfo(), request.clientCapabilities());
         sessionMetrics.setTransport(transport);
 
-        ServerCapabilities caps = ServerCapabilities.of(new Capabilities.Tools(false));
         ServerInfo info = mcpConfig.serverInfo();
-        McpInitializeResult result = new McpInitializeResult(version, caps, info, null);
+        McpInitializeResult result = new McpInitializeResult(version, SERVER_CAPABILITIES, info, null);
 
         if (session != null) {
             transport.setResponseHeader(McpTransport.MCP_SESSION_ID_HEADER, session.getSessionId().value());
@@ -653,6 +658,11 @@ public class McpServlet extends HttpServlet {
 
     private void ping(McpTransport transport, McpOperationMetrics metrics) {
         sendSuccessResponseAndEndMetrics(transport, new Object(), metrics);
+    }
+
+    private void serverDiscover(McpTransport transport, McpOperationMetrics metrics) {
+        McpDiscoverResult result = McpDiscoverResult.of(mcpConfig.acceptedProtocolVersions(), SERVER_CAPABILITIES, mcpConfig.serverInfo());
+        sendSuccessResponseAndEndMetrics(transport, result, metrics);
     }
 
     private void cancelRequest(McpTransport transport, McpOperationMetrics metrics) throws IOException {
