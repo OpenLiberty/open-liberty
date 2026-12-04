@@ -14,8 +14,14 @@ import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_V
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThat;
+import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import componenttest.topology.impl.LibertyServer;
@@ -57,6 +63,40 @@ public final class ProtocolVersionRequests {
                     }
                     """;
 
+    /** The echo request with the _meta which carries the protocol version in the request body from 2026-07-28 */
+    private static final String ECHO_REQUEST_WITH_META_2026_07_28 = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "method": "tools/call",
+                      "params": {
+                        "name": "echo",
+                        "arguments": {
+                          "input": "Hello"
+                        },
+                        "_meta": {
+                          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                          "io.modelcontextprotocol/clientCapabilities": {}
+                        }
+                      }
+                    }
+                    """;
+
+    private static final String PING_REQUEST = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "method": "ping"
+                    }
+                    """;
+
+    private static final String NOTIFICATION = """
+                    {
+                      "jsonrpc": "2.0",
+                      "method": "%s"
+                    }
+                    """;
+
     private static final String INITIALIZE_REQUEST = """
                     {
                       "jsonrpc": "2.0",
@@ -81,6 +121,16 @@ public final class ProtocolVersionRequests {
      */
     public record InitializeResponse(String protocolVersion, String sessionId) {}
 
+    /**
+     * The kind of runtime the server is running as, which changes the form of the response to a request which is
+     * rejected because of its protocol version.
+     */
+    public enum Kind {
+        // Beta runtime responds JSON-RPC UnsupportedProtocolVersionError (-32022)
+        BETA,
+        GA
+    }
+
     private ProtocolVersionRequests() {
         // utility class
     }
@@ -101,7 +151,7 @@ public final class ProtocolVersionRequests {
      * @param sessionId the value for the Mcp-Session-Id header, or {@code null} to omit the header
      */
     public static void assertEchoAcceptedInSession(LibertyServer server, String appName, String protocolVersion, String sessionId) throws Exception {
-        String response = post(server, appName, protocolVersion, sessionId, ECHO_REQUEST, 200);
+        String response = post(server, appName, protocolVersion, sessionId, echoRequest(protocolVersion), 200);
         assertThat("Expected the echo tool to run with protocol version " + protocolVersion,
                    response, containsString("Hello"));
     }
@@ -111,9 +161,12 @@ public final class ProtocolVersionRequests {
      *
      * @param protocolVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
      * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param runtime whether the server is running as a beta or a GA runtime, which changes the form of the error response
      */
-    public static void assertEchoRejected(LibertyServer server, String appName, String protocolVersion, String expectedSupportedValues) throws Exception {
-        assertEchoRejectedInSession(server, appName, protocolVersion, null, expectedSupportedValues);
+    public static void assertEchoRejected(LibertyServer server, String appName, String protocolVersion, String expectedSupportedValues,
+                                          Kind kind)
+                    throws Exception {
+        assertEchoRejectedInSession(server, appName, protocolVersion, null, expectedSupportedValues, kind);
     }
 
     /**
@@ -122,12 +175,13 @@ public final class ProtocolVersionRequests {
      * @param protocolVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
      * @param sessionId the value for the Mcp-Session-Id header, or {@code null} to omit the header
      * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param runtime whether the server is running as a beta or a GA runtime, which changes the form of the error response
      */
     public static void assertEchoRejectedInSession(LibertyServer server, String appName, String protocolVersion, String sessionId,
-                                                   String expectedSupportedValues)
+                                                   String expectedSupportedValues, Kind kind)
                     throws Exception {
         String response = post(server, appName, protocolVersion, sessionId, ECHO_REQUEST, 400);
-        assertRejectedResponse(protocolVersion, response, expectedSupportedValues);
+        assertPostRejectedResponse(kind, protocolVersion, response, expectedSupportedValues);
     }
 
     /**
@@ -161,12 +215,37 @@ public final class ProtocolVersionRequests {
      * @param headerVersion the value for the MCP-Protocol-Version header
      * @param clientProtocolVersion the protocol version requested by the client in the initialize params
      * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param runtime whether the server is running as a beta or a GA runtime, which changes the form of the error response
      */
     public static void assertInitializeRejected(LibertyServer server, String appName, String headerVersion, String clientProtocolVersion,
-                                                String expectedSupportedValues)
+                                                String expectedSupportedValues, Kind kind)
                     throws Exception {
         String response = newRequest(server, appName, headerVersion, null, String.format(INITIALIZE_REQUEST, clientProtocolVersion), 400).run(String.class);
-        assertRejectedResponse(headerVersion, response, expectedSupportedValues);
+        assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
+    }
+
+    /**
+     * Sends a ping request and expects it to be rejected with HTTP 400 because of its MCP-Protocol-Version header.
+     *
+     * @param headerVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param kind whether the server is running as a beta or a GA runtime, which changes the form of the error response
+     */
+    public static void assertPingRejected(LibertyServer server, String appName, String headerVersion, String expectedSupportedValues, Kind kind)
+                    throws Exception {
+        String response = newRequest(server, appName, headerVersion, null, PING_REQUEST, 400).run(String.class);
+        assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
+    }
+
+    /**
+     * Sends a notification and expects it to be accepted with HTTP 202 and no body.
+     *
+     * @param headerVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param method the notification method, e.g. "notifications/initialized"
+     */
+    public static void assertNotificationAccepted(LibertyServer server, String appName, String headerVersion, String method) throws Exception {
+        String response = post(server, appName, headerVersion, null, NOTIFICATION.formatted(method), 202);
+        assertTrue("Expected no response body but was: " + response, response == null || response.isBlank());
     }
 
     /**
@@ -202,13 +281,73 @@ public final class ProtocolVersionRequests {
         assertRejectedResponse(protocolVersion, delete(server, appName, protocolVersion, sessionId, 400), expectedSupportedValues);
     }
 
-    private static void assertRejectedResponse(String protocolVersion, String response, String expectedSupportedValues) {
+    /**
+     * Asserts that the response to a rejected POST is the right one for the runtime.
+     * <p>
+     * On a beta runtime it is the JSON-RPC UnsupportedProtocolVersionError (-32022) from the 2026-07-28 specification.
+     * Otherwise it is the plain text message, so the response does not change until the feature is complete.
+     */
+    private static void assertPostRejectedResponse(Kind kind, String protocolVersion, String response, String expectedSupportedValues) throws Exception {
+        if (kind == Kind.BETA) {
+            assertUnsupportedProtocolVersionError(protocolVersion, response, expectedSupportedValues);
+        } else {
+            assertRejectedResponse(protocolVersion, response, expectedSupportedValues);
+        }
+    }
+
+    /**
+     * Asserts that a response body is the JSON-RPC UnsupportedProtocolVersionError (-32022).
+     *
+     * @param protocolVersion the MCP-Protocol-Version header which was sent, or {@code null} if it was omitted, in
+     *     which case 2025-03-26 is expected as the requested version
+     * @param response the response body
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-11-25, 2025-06-18"
+     */
+    public static void assertUnsupportedProtocolVersionError(String protocolVersion, String response, String expectedSupportedValues) throws Exception {
+        JSONObject error = new JSONObject(response).getJSONObject("error");
+        assertEquals("Unexpected error code in " + response, -32022, error.getInt("code"));
+        assertEquals("Unexpected error message in " + response, "Unsupported protocol version", error.getString("message"));
+
+        JSONObject data = error.getJSONObject("data");
+        assertEquals("Unexpected requested version in " + response, protocolVersion != null ? protocolVersion : V_2025_03_26, data.getString("requested"));
+
+        JSONArray supported = data.getJSONArray("supported");
+        List<String> actual = new ArrayList<>();
+        for (int i = 0; i < supported.length(); i++) {
+            actual.add(supported.getString(i));
+        }
+        assertEquals("Unexpected supported versions in " + response, List.of(expectedSupportedValues.split(", ")), actual);
+    }
+
+    /**
+     * Asserts that a response is the error sent when the MCP-Protocol-Version header is not accepted.
+     *
+     * @param protocolVersion the value which was sent for the MCP-Protocol-Version header
+     * @param response the response body
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     */
+    public static void assertRejectedResponse(String protocolVersion, String response, String expectedSupportedValues) {
         assertThat("Expected error message about unsupported protocol version " + protocolVersion,
                    response, containsString(UNSUPPORTED_MESSAGE));
         assertThat("Expected error message to list the supported versions",
                    response, containsString("Supported values: " + expectedSupportedValues));
     }
 
+    /**
+     * Builds the echo request. From 2026-07-28 the protocol version in the MCP-Protocol-Version header must match the
+     * one in the body's _meta, so the _meta is only added when the header is for that version.
+     */
+    private static String echoRequest(String protocolVersion) {
+        return V_2026_07_28.equals(protocolVersion) ? ECHO_REQUEST_WITH_META_2026_07_28 : ECHO_REQUEST;
+    }
+
+    /**
+     * Sends a POST request with a JSON body and expects the given HTTP status.
+     *
+     * @param protocolVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param sessionId the value for the Mcp-Session-Id header, or {@code null} to omit the header
+     * @return the response body
+     */
     private static String post(LibertyServer server, String appName, String protocolVersion, String sessionId, String body, int expectedCode) throws Exception {
         return newRequest(server, appName, protocolVersion, sessionId, body, expectedCode).run(String.class);
     }
