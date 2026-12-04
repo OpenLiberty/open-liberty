@@ -1067,4 +1067,19 @@
 		keyManagementKeyAlias="es512"
         contentEncryptionAlgorithm="A256GCM" />
 
+ <!-- ML-DSA-44 (post quantum), dynamically generated signing key published at the builder's jwk endpoint -->
+ <jwtBuilder
+  id="jwkEnabled_ML-DSA-44"
+  issuer="client01"
+  jwkEnabled="true"
+  signatureAlgorithm="ML-DSA-44" />
+
+ <!-- the consumer gets the public key from the jwk endpoint of the builder above (this server) -->
+ <jwtConsumer
+  id="jwkEnabled_ML-DSA-44"
+  issuer="client01"
+  signatureAlgorithm="ML-DSA-44"
+  jwkEnabled="true"
+  jwkEndpointUrl="http://localhost:${bvt.prop.security_1_HTTP_default}/jwt/ibm/api/jwkEnabled_ML-DSA-44/jwk" />
+
 </server>
