@@ -26,7 +26,8 @@ public enum RequestMethod {
     INITIALIZE("initialize", MethodType.PRE_INIT_REQUEST, lessThan(V_2026_07_28)),
     INITIALIZED("notifications/initialized", MethodType.NOTIFICATION, lessThan(V_2026_07_28)),
     CANCELLED("notifications/cancelled", MethodType.NOTIFICATION, anyVersion()),
-    PING("ping", MethodType.PRE_INIT_REQUEST, lessThan(V_2026_07_28));
+    PING("ping", MethodType.PRE_INIT_REQUEST, lessThan(V_2026_07_28)),
+    SERVER_DISCOVER("server/discover", MethodType.PRE_INIT_REQUEST, atLeast(V_2026_07_28));
 
     private static final Map<String, RequestMethod> METHODS_BY_NAME;
     private final String methodName;
@@ -58,6 +59,10 @@ public enum RequestMethod {
         return requestedVersion -> requestedVersion.isOlderThan(cutOff);
     }
 
+    private static Predicate<McpProtocolVersion> atLeast(McpProtocolVersion cutOff) {
+        return requestedVersion -> requestedVersion.isAtLeast(cutOff);
+    }
+
     static {
         METHODS_BY_NAME = new HashMap<>();
         for (RequestMethod m : values()) {
@@ -80,15 +85,16 @@ public enum RequestMethod {
     /**
      * Returns whether this method exists in the given protocol version.
      *
-     * @param version the protocol version, or {@code null} if it is not known. A {@code null} version is only valid
-     *            for pre-init methods.
+     * @param version the protocol version, or {@code null} if it is not known. A request which does not state its
+     *     protocol version is a 2025-03-26 request, so a {@code null} version is only valid for pre-init
+     *     methods which exist in 2025-03-26.
      * @return {@code true} if the method is valid for {@code version}, otherwise {@code false}
      */
     public boolean isSupportedIn(McpProtocolVersion version) {
         if (version == null) {
-            // The protocol version is not known before initialization,
-            // so only pre-init methods are valid
-            return isPreInit();
+            // The protocol version is not known before initialization, and a request which does not state it is
+            // interpreted as 2025-03-26, so only pre-init methods which exist in that version are valid
+            return isPreInit() && versionPredicate.test(McpProtocolVersion.V_2025_03_26);
         }
         return versionPredicate.test(version);
     }

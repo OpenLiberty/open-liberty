@@ -55,6 +55,7 @@ import io.openliberty.mcp.internal.requests.RequestId;
 import io.openliberty.mcp.internal.requests.parsing.CancellationNotificationParser;
 import io.openliberty.mcp.internal.requests.parsing.InitializeRequestParser;
 import io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser;
+import io.openliberty.mcp.internal.responses.McpDiscoverResult;
 import io.openliberty.mcp.internal.responses.McpInitializeResult;
 import io.openliberty.mcp.internal.responses.McpInitializeResult.ServerInfo;
 import io.openliberty.mcp.internal.security.Authorizer;
@@ -239,6 +240,9 @@ public class McpServlet extends HttpServlet {
             case PING -> {
                 ping(transport, metrics);
             }
+            case SERVER_DISCOVER -> {
+                serverDiscover(transport, metrics);
+            }
             case CANCELLED -> {
                 cancelRequest(transport, metrics);
             }
@@ -360,7 +364,8 @@ public class McpServlet extends HttpServlet {
         response = removeStructuredContentIfNotSupported(response, transport);
         if (TraceComponent.isAnyTracingEnabled() && tc.isEventEnabled()) {
             if (response.isError()) {
-                Tr.event(this, tc, "The tool method '" + toolCallRequest.tool().name() + "' returned the following error to the user: '" + extractToolResponseValue(response) + "'");
+                Tr.event(this, tc,
+                         "The tool method '" + toolCallRequest.tool().name() + "' returned the following error to the user: '" + extractToolResponseValue(response) + "'");
             } else {
                 Tr.event(this, tc, "The tool method '" + toolCallRequest.tool().name() + "' returned: '" + extractToolResponseValue(response) + "'");
             }
@@ -653,6 +658,12 @@ public class McpServlet extends HttpServlet {
 
     private void ping(McpTransport transport, McpOperationMetrics metrics) {
         sendSuccessResponseAndEndMetrics(transport, new Object(), metrics);
+    }
+
+    private void serverDiscover(McpTransport transport, McpOperationMetrics metrics) {
+        ServerCapabilities caps = ServerCapabilities.of(new Capabilities.Tools(false));
+        McpDiscoverResult result = McpDiscoverResult.of(mcpConfig.acceptedProtocolVersions(), caps, mcpConfig.serverInfo());
+        sendSuccessResponseAndEndMetrics(transport, result, metrics);
     }
 
     private void cancelRequest(McpTransport transport, McpOperationMetrics metrics) throws IOException {
