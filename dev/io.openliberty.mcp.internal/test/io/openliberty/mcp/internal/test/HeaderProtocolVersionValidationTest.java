@@ -53,6 +53,7 @@ public class HeaderProtocolVersionValidationTest {
                                                   McpProtocolVersion.V_2026_07_28.getVersion(),
                                                   McpProtocolVersion.V_2026_07_28,
                                                   null,
+                                                  null,
                                                   requestTo,
                                                   null,
                                                   null,

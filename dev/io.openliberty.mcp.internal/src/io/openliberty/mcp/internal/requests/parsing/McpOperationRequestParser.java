@@ -133,7 +133,7 @@ public class McpOperationRequestParser {
             method = null;
         }
 
-        return new McpOperationPartialRequest(acceptHeader, protocolVersion, protocolVersionHeader != null, sessionId, mcpMethodHeader, jsonRpcRequest, parseException, requestId, method);
+        return new McpOperationPartialRequest(acceptHeader, protocolVersionHeader, protocolVersion, sessionId, mcpMethodHeader, jsonRpcRequest, parseException, requestId, method);
     }
 
     /**
@@ -419,9 +419,7 @@ public class McpOperationRequestParser {
             data.put("supported", config.acceptedProtocolVersions().stream()
                                         .map(McpProtocolVersion::getVersion)
                                         .toList());
-            String requested = partialReq.protocolVersionHeader() != null
-                            ? partialReq.protocolVersionHeader()
-                            : McpProtocolVersion.V_2025_03_26.getVersion();
+            String requested = partialReq.protocolVersionHeader() != null ? partialReq.protocolVersionHeader() : McpProtocolVersion.V_2025_03_26.getVersion();
             data.put("requested", requested);
             return new HttpAwareJSONRPCException(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION, data, HttpServletResponse.SC_BAD_REQUEST);
         } else {

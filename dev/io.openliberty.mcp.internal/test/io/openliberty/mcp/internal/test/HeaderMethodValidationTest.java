@@ -47,8 +47,8 @@ public class HeaderMethodValidationTest {
 
             return new McpOperationPartialRequest(
                                                   null,
+                                                  McpProtocolVersion.V_2026_07_28.getVersion(),
                                                   McpProtocolVersion.V_2026_07_28,
-                                                  true,
                                                   null,
                                                   mcpMethodHeader,
                                                   requestTo,
@@ -120,41 +120,42 @@ public class HeaderMethodValidationTest {
         assertHeaderMismatch(McpProtocolVersion.V_2026_07_28, notification);
     }
 
-    private static final McpProtocolVersion[] GA_VERSIONS = {
-                                                              McpProtocolVersion.V_2025_11_25,
-                                                              McpProtocolVersion.V_2025_06_18,
-                                                              McpProtocolVersion.V_2025_03_26
+    /** The protocol versions before 2026-07-28, which do not require the Mcp-Method header */
+    private static final McpProtocolVersion[] PRE_2026_07_28_VERSIONS = {
+                                                                          McpProtocolVersion.V_2025_11_25,
+                                                                          McpProtocolVersion.V_2025_06_18,
+                                                                          McpProtocolVersion.V_2025_03_26
     };
 
     /**
-     * GA versions do not require the Mcp-Method header.
+     * Versions before 2026-07-28 do not require the Mcp-Method header.
      */
     @Test
-    public void testGaVersionsWithoutMethodHeaderAccepted() {
+    public void testPre20260728VersionsWithoutMethodHeaderAccepted() {
         McpOperationPartialRequest request = request(null, "tools/call", "1", "{\"name\": \"echo\"}");
-        for (McpProtocolVersion version : GA_VERSIONS) {
+        for (McpProtocolVersion version : PRE_2026_07_28_VERSIONS) {
             HeaderValidation.validateMethodMatchesBody(version, request);
         }
     }
 
     /**
-     * If Mcp-Method header is provided for GA versions and matches, it must be accepted.
+     * If Mcp-Method header is provided for versions before 2026-07-28 and matches, it must be accepted.
      */
     @Test
-    public void testGaVersionsMatchingMethodAccepted() {
+    public void testPre20260728VersionsMatchingMethodAccepted() {
         McpOperationPartialRequest request = request("tools/call", "tools/call", "1", "{\"name\": \"echo\"}");
-        for (McpProtocolVersion version : GA_VERSIONS) {
+        for (McpProtocolVersion version : PRE_2026_07_28_VERSIONS) {
             HeaderValidation.validateMethodMatchesBody(version, request);
         }
     }
 
     /**
-     * If Mcp-Method header is provided for GA versions and does not match, it must be rejected.
+     * If Mcp-Method header is provided for versions before 2026-07-28 and does not match, it must be rejected.
      */
     @Test
-    public void testGaVersionsMismatchedMethodRejected() {
+    public void testPre20260728VersionsMismatchedMethodRejected() {
         McpOperationPartialRequest request = request("resources/read", "tools/call", "1", "{\"name\": \"echo\"}");
-        for (McpProtocolVersion version : GA_VERSIONS) {
+        for (McpProtocolVersion version : PRE_2026_07_28_VERSIONS) {
             assertHeaderMismatch(version, request);
         }
     }

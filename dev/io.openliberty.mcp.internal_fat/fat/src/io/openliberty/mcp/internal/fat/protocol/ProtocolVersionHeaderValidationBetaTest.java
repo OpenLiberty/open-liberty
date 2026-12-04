@@ -262,7 +262,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
 
         McpDetailedAuthResponse response = client.callMCPRaw(request)
                                                  .protocolVersion("2026-07-28")
-                                                 .mcpMethod("resources/read")
+                                                 .mcpMethodHeader("resources/read")
                                                  .expectedStatus(400)
                                                  .run();
 
@@ -273,7 +273,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
     public void testMismatchedMethodHeaderOnNotificationIsRejected() throws Exception {
         McpDetailedAuthResponse response = client.callMCPRaw(NOTIFICATION_WITH_META.formatted(META_2026_07_28))
                                                  .protocolVersion("2026-07-28")
-                                                 .mcpMethod("tools/call")
+                                                 .mcpMethodHeader("tools/call")
                                                  .expectedStatus(400)
                                                  .run();
 
@@ -296,7 +296,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
         for (String version : GA_VERSIONS) {
             McpDetailedAuthResponse response = client.callMCPRaw(ECHO_REQUEST)
                                                      .protocolVersion(version)
-                                                     .mcpMethod("resources/read")
+                                                     .mcpMethodHeader("resources/read")
                                                      .expectedStatus(400)
                                                      .run();
 
@@ -309,7 +309,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
         for (String version : GA_VERSIONS) {
             ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
                                           .protocolVersion(version)
-                                          .mcpMethod("tools/call")
+                                          .mcpMethodHeader("tools/call")
                                           .run(ToolResponse.class);
 
             assertThat("Unexpected response for MCP-Protocol-Version " + version, response, toolResponse().withTextContent("Hello"));

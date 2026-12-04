@@ -40,16 +40,4 @@ public record McpOperationPartialRequest(String acceptHeader,
                                          JsonRpcRequestTO requestTo,
                                          RuntimeException parseException,
                                          RequestId id,
-                                         RequestMethod method) {
-
-    public McpOperationPartialRequest(String acceptHeader,
-                                      McpProtocolVersion protocolVersion,
-                                      boolean protocolVersionHeaderPresent,
-                                      McpSessionId sessionId,
-                                      JsonRpcRequestTO requestTo,
-                                      RuntimeException parseException,
-                                      RequestId id,
-                                      RequestMethod method) {
-        this(acceptHeader, protocolVersion, protocolVersionHeaderPresent, sessionId, null, requestTo, parseException, id, method);
-    }
-}
+                                         RequestMethod method) {}

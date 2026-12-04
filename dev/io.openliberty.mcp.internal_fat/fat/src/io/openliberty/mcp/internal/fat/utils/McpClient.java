@@ -871,8 +871,8 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         /**
          * Override the {@code Mcp-Method} header for this single call only.
          */
-        public RawCall mcpMethod(String mcpMethod) {
-            this.mcpMethodOverride = mcpMethod;
+        public RawCall mcpMethodHeader(String mcpMethodHeader) {
+            this.mcpMethodOverride = mcpMethodHeader;
             return this;
         }
 
@@ -925,12 +925,11 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                      .header(ACCEPT, VALUE_ACCEPT_DEFAULT)
                                                      .header("Content-Type", VALUE_APPLICATION_JSON)
                                                      .POST(HttpRequest.BodyPublishers.ofString(jsonRequestBody));
+            String effectiveVersion = DEFAULT_PROTOCOL_VERSION;
             if (!omitProtocolVersion) {
-                builder.header(MCP_PROTOCOL_VERSION, protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION);
+                effectiveVersion = protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
+                builder.header(MCP_PROTOCOL_VERSION, effectiveVersion);
             }
-
-            String effectiveVersion = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION
-                                                          : protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
 
             if (!omitMcpMethod) {
                 if (mcpMethodOverride != null) {

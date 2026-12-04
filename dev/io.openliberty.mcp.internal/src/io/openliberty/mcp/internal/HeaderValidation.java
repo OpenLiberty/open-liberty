@@ -78,9 +78,7 @@ public class HeaderValidation {
             bodyVersion = str.getString();
         }
 
-        boolean mismatch = bodyVersion == null
-                ? headerVersion.connectionInfoInMeta()
-                : !headerVersion.getVersion().equals(bodyVersion);
+        boolean mismatch = bodyVersion == null ? headerVersion.connectionInfoInMeta() : !headerVersion.getVersion().equals(bodyVersion);
 
         if (mismatch) {
             String message = Tr.formatMessage(tc, "header.mismatch.protocol.version");
@@ -104,13 +102,11 @@ public class HeaderValidation {
         String headerMethod = request.mcpMethodHeader();
         String bodyMethod = request.requestTo() != null ? request.requestTo().method() : null;
 
-        boolean mismatch = headerMethod == null
-                ? headerVersion.requiresStandardHeaders()
-                : !headerMethod.equals(bodyMethod);
+        boolean mismatch = headerMethod == null ? headerVersion.requiresStandardHeaders() : !headerMethod.equals(bodyMethod);
 
         if (mismatch) {
             String message = Tr.formatMessage(tc, "header.mismatch.method");
-            throw new JSONRPCException(JSONRPCErrorCode.HEADER_MISMATCH, List.of(message), HttpServletResponse.SC_BAD_REQUEST);
+            throw new HttpAwareJSONRPCException(JSONRPCErrorCode.HEADER_MISMATCH, List.of(message), HttpServletResponse.SC_BAD_REQUEST);
         }
     }
 
