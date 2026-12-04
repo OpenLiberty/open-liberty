@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 import io.openliberty.mcp.internal.McpProtocolVersion;
+import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.responses.McpInitializeResult.ServerInfo;
 
 public interface McpConfig {
@@ -76,6 +77,17 @@ public interface McpConfig {
         return Arrays.stream(McpProtocolVersion.values())
                      .filter(this::isAccepted)
                      .toList();
+    }
+
+    /**
+     * Returns whether requests may call the given method. A method is accepted if at least one accepted
+     * protocol version supports it.
+     *
+     * @param method the method to check
+     * @return true if at least one accepted protocol version supports the method
+     */
+    default boolean isAccepted(RequestMethod method) {
+        return acceptedProtocolVersions().stream().anyMatch(method::isSupportedIn);
     }
 
     /**

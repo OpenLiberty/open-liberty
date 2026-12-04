@@ -272,19 +272,20 @@ public class McpOperationRequestParser {
             throw partialReq.parseException();
         }
 
-        // If there's no header, it could be a pre-init request, so defer checking the protocol version until
-        // we know which method is being called.
-        if (partialReq.protocolVersionHeader() == null) {
-            if (partialReq.method() == null || !partialReq.method().isPreInit()) {
-                validateProtocolVersion(partialReq);
-            }
+        // A client which has not negotiated a version, such as one calling initialize, sends no header and is
+        // assumed to be using 2025-03-26. If that version is not accepted, the request is rejected unless it can
+        // be handled without a protocol version. A request whose body names a protocol version must also have the
+        // header, so it is rejected too.
+        if (partialReq.protocolVersion() == null
+            && (HeaderValidation.bodyProtocolVersion(partialReq) != null || requestMethodNotAllowed(partialReq.method()))) {
+            throw unsupportedProtocolVersion(partialReq);
         }
 
         JsonRpcRequestTO requestTO = partialReq.requestTo();
 
         // The body is the canonical source of the protocol version, so always check it against the header version
-        // (a missing header is interpreted as 2025-03-26). The version is null only for a pre-init request
-        // when 2025-03-26 is not accepted.
+        // (a missing header is interpreted as 2025-03-26). A request with no usable protocol version has nothing
+        // to check.
         if (partialReq.protocolVersion() != null) {
             HeaderValidation.validateProtocolVersionMatchesBody(partialReq.protocolVersion(), partialReq);
         }
@@ -304,6 +305,36 @@ public class McpOperationRequestParser {
         Map<String, Object> clientCapabilities = parseClientCapabilities(partialReq, session, args);
 
         return new McpOperationRequest(method, partialReq.protocolVersion(), partialReq.id(), session, args, clientInfo, clientCapabilities);
+    }
+
+    /**
+     * Decides whether a request with no usable protocol version must be rejected as an unsupported protocol
+     * version. A request has none when its header is missing and 2025-03-26 is not accepted.
+     * <ul>
+     * <li>An unknown method, or a request such as tools/call, is rejected because it needs the header.</li>
+     * <li>initialize and ping are rejected only if no accepted version has them, which is the case when only
+     * 2026-07-28 is accepted. Otherwise they are allowed, because a client sends them before a version is
+     * negotiated, and so without the header.</li>
+     * <li>A notification which no accepted version has is not rejected, so that it is ignored. Any other
+     * notification is rejected because it needs the header.</li>
+     * </ul>
+     *
+     * @param method the requested method, or {@code null} if it is not a known method
+     * @return true if the request must be rejected as an unsupported protocol version
+     */
+    private boolean requestMethodNotAllowed(RequestMethod method) {
+        if (method == null) {
+            // The method is unknown, so there is nothing else to report. Report the missing protocol version.
+            return true;
+        }
+        return switch (method.getMethodType()) {
+            // A request needs the header to know which protocol version applies.
+            case REQUEST -> true;
+            // initialize and ping are rejected only when no accepted version has them.
+            case PRE_INIT_REQUEST -> !config.isAccepted(method);
+            // A notification no accepted version has is ignored. Any other needs the header.
+            case NOTIFICATION -> config.isAccepted(method);
+        };
     }
 
     private ImplementationInfo parseClientInfo(McpOperationPartialRequest partialReq, McpSession session, JsonObject args) {

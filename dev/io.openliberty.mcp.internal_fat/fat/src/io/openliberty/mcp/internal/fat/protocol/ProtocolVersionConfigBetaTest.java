@@ -20,6 +20,8 @@ import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.a
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertEchoRejected;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertEchoRejectedInSession;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertInitializeRejected;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertNotificationAccepted;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertPingRejected;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.delete;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.initialize;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.initializeAndGetProtocolVersion;
@@ -212,7 +214,17 @@ public class ProtocolVersionConfigBetaTest {
         assertEchoRejected(server, LATEST_APP, V_2025_06_18, V_2026_07_28, BETA);
         assertEchoRejected(server, LATEST_APP, V_2025_03_26, V_2026_07_28, BETA);
         assertEchoRejected(server, LATEST_APP, null, V_2026_07_28, BETA);
-        assertEquals(V_2026_07_28, initializeAndGetProtocolVersion(server, LATEST_APP, V_2025_03_26));
+        // With no header and 2025-03-26 not accepted, the handshake no longer exists. initialize is rejected with
+        // HTTP 400 and an error which lists the supported versions.
+        assertInitializeRejected(server, LATEST_APP, null, V_2025_03_26, V_2026_07_28, BETA);
+    }
+
+    @Test
+    public void testHandshakeMethodsWithoutHeaderAreDisabledWhenOnlyLatestAccepted() throws Exception {
+        // Without a header, 2025-03-26 is assumed and is not accepted, so ping is rejected with HTTP 400.
+        assertPingRejected(server, LATEST_APP, null, V_2026_07_28, BETA);
+        // The notification no longer exists, so it is ignored with a 202 and no body.
+        assertNotificationAccepted(server, LATEST_APP, null, "notifications/initialized");
     }
 
     // ---- Invalid values ----
@@ -398,7 +410,8 @@ public class ProtocolVersionConfigBetaTest {
             updateDynamicRange("latest", "latest");
             assertEchoAccepted(server, DYNAMIC_APP, V_2026_07_28);
             assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2026_07_28, BETA);
-            assertEquals(V_2026_07_28, initializeAndGetProtocolVersion(server, DYNAMIC_APP, V_2025_03_26));
+            // The handshake is disabled once only 2026-07-28 is accepted (see testLatestSelectsNewestVersion)
+            assertInitializeRejected(server, DYNAMIC_APP, null, V_2025_03_26, V_2026_07_28, BETA);
 
             // An invalid range is reported, and the defaults are used instead of keeping the previous range.
             // 2025-11-25 and 2025-06-18 appear together in no other CWMCM0046E message.

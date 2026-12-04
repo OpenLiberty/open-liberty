@@ -57,6 +57,22 @@ public class HeaderValidation {
     }
 
     /**
+     * Reads the protocol version carried in the request body's {@code params._meta}.
+     *
+     * @param request the parsed request
+     * @return the protocol version, or {@code null} if the body does not carry one
+     */
+    public static String bodyProtocolVersion(McpOperationPartialRequest request) {
+        JsonObject params = request.requestTo().params();
+        if (params != null && params.get("_meta") instanceof JsonObject meta
+            && meta.get(META_PROTOCOL_VERSION) instanceof JsonString str) {
+            // A value which is not a string is not a valid protocol version, so it is treated as not provided
+            return str.getString();
+        }
+        return null;
+    }
+
+    /**
      * Checks that the MCP-Protocol-Version header matches the protocol version carried in the request body.
      * <p>
      * The body is the canonical source of the protocol version, so if the request's {@code params._meta} contains an
@@ -70,13 +86,7 @@ public class HeaderValidation {
      *     which does not match the header, or the body does not carry a protocol version when it is required
      */
     public static void validateProtocolVersionMatchesBody(McpProtocolVersion headerVersion, McpOperationPartialRequest request) throws JSONRPCException {
-        String bodyVersion = null;
-        JsonObject params = request.requestTo().params();
-        if (params != null && params.get("_meta") instanceof JsonObject meta
-            && meta.get(META_PROTOCOL_VERSION) instanceof JsonString str) {
-            // A value which is not a string is not a valid protocol version, so it is treated as not provided
-            bodyVersion = str.getString();
-        }
+        String bodyVersion = bodyProtocolVersion(request);
 
         boolean mismatch = bodyVersion == null
                 ? headerVersion.connectionInfoInMeta()
