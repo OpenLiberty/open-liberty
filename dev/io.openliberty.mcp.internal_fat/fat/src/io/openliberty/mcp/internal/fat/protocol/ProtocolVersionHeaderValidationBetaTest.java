@@ -28,6 +28,7 @@ import org.skyscreamer.jsonassert.JSONAssert;
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
+import io.openliberty.mcp.internal.fat.suite.Mcp2026RepeatAction;
 import io.openliberty.mcp.internal.fat.suite.McpMainServerSuite;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
@@ -43,7 +44,7 @@ import io.openliberty.mcp.internal.fat.utils.ToolResponse;
  * (see {@link BetaRepeatAction}), and this class is skipped in the repeat which runs on a normal runtime.
  */
 @RunWith(FATRunner.class)
-@SkipForRepeat(SkipForRepeat.NO_MODIFICATION)
+@SkipForRepeat({ SkipForRepeat.NO_MODIFICATION, Mcp2026RepeatAction.ID })
 public class ProtocolVersionHeaderValidationBetaTest {
 
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
