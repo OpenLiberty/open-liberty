@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 import io.openliberty.mcp.internal.McpProtocolVersion;
+import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.responses.McpInitializeResult.ServerInfo;
 
 public interface McpConfig {
@@ -76,6 +77,20 @@ public interface McpConfig {
         return Arrays.stream(McpProtocolVersion.values())
                      .filter(this::isAccepted)
                      .toList();
+    }
+
+    /**
+     * Returns whether the given method exists in at least one accepted protocol version.
+     * <p>
+     * [S1] {@code /changelog}: "Make MCP stateless: remove the initialize/notifications/initialized handshake."
+     * The handshake methods, and {@code ping}, exist only in versions before 2026-07-28, so they count as
+     * available only while such a version is accepted.
+     *
+     * @param method the method to check
+     * @return true if {@link RequestMethod#isSupportedIn(McpProtocolVersion)} is true for any accepted version
+     */
+    default boolean isAvailable(RequestMethod method) {
+        return acceptedProtocolVersions().stream().anyMatch(method::isSupportedIn);
     }
 
     /**

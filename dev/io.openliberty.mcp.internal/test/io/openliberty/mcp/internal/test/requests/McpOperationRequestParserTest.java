@@ -1117,6 +1117,90 @@ public class McpOperationRequestParserTest {
         }
     }
 
+    private static MockHttpServletRequest requestWithoutProtocolHeader(String method) {
+        var req = new MockHttpServletRequest("""
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "5",
+                            "method": "%s"
+                        }
+                        """.formatted(method));
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        return req;
+    }
+
+    private static MockHttpServletRequest notificationWithoutProtocolHeader(String method) {
+        var req = new MockHttpServletRequest("""
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "%s"
+                        }
+                        """.formatted(method));
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        return req;
+    }
+
+    @Test
+    public void testParseHandshakeRequestsWithoutProtocolHeaderWhenOnly20260728AcceptedAreRejected() throws Exception {
+        betaProperty.set(true);
+        for (var stateless : List.of(true, false)) {
+            setupWithConfig(MockMcpConfig.createStateless().setStateless(stateless).setMinProtocolVersion(V_2026_07_28));
+            // [S5] /basic/transports/streamable-http: "A server that does not support such clients MUST reject a request
+            // without the header per Server Validation." and [S6]: "servers MUST return HTTP status 400 Bad Request".
+            // [S2] /basic/lifecycle: the error to initialize lists the supported versions.
+            for (var method : List.of("initialize", "ping")) {
+                var partialRequest = parser.preParse(requestWithoutProtocolHeader(method));
+                assertThrows(() -> parser.parse(partialRequest),
+                             exception().ofType(HttpAwareJSONRPCException.class)
+                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION)))
+                                        .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST)))
+                                        .and(hasProperty("data", equalTo(Map.of("supported", List.of("2026-07-28"),
+                                                                                "requested", "2025-03-26")))));
+            }
+        }
+    }
+
+    @Test
+    public void testParseInitializedNotificationWithoutProtocolHeaderWhenOnly20260728AcceptedIsNotFound() throws Exception {
+        betaProperty.set(true);
+        for (var stateless : List.of(true, false)) {
+            setupWithConfig(MockMcpConfig.createStateless().setStateless(stateless).setMinProtocolVersion(V_2026_07_28));
+            // [S8] /basic/transports/streamable-http: "If the server accepts it, the server MUST return HTTP status code
+            // 202 Accepted with no body." The method does not exist, so it is ignored (the transport turns method not found
+            // for a notification into a 202), and this is reported before a missing session even when stateful.
+            var partialRequest = parser.preParse(notificationWithoutProtocolHeader("notifications/initialized"));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND))));
+        }
+    }
+
+    @Test
+    public void testParseOtherMethodsWithoutProtocolHeaderWhenOnly20260728AcceptedAreRejected() throws Exception {
+        betaProperty.set(true);
+        setupWithConfig(MockMcpConfig.createStateless().setMinProtocolVersion(V_2026_07_28));
+        // Only the methods which no accepted version has are treated specially: any other method still needs a version
+        for (var method : List.of("tools/list", "notifications/cancelled", "unknownMethod")) {
+            var partialRequest = parser.preParse(requestWithoutProtocolHeader(method));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION))));
+        }
+    }
+
+    @Test
+    public void testParseHandshakeMethodsWithoutProtocolHeaderWhenOlderVersionAcceptedAreAvailable() throws Exception {
+        betaProperty.set(true);
+        // 2025-11-25 is accepted, so initialize and ping still exist without the header
+        setupWithConfig(MockMcpConfig.createStateless().setMinProtocolVersion(V_2025_11_25));
+        for (var method : List.of("initialize", "ping")) {
+            var partialRequest = parser.preParse(requestWithoutProtocolHeader(method));
+            assertEquals(method, RequestMethod.getForMethodName(method), parser.parse(partialRequest).method());
+        }
+        // Not a pre-init method, so without the header (version 2025-03-26 is not accepted) it is still rejected
+        var partialRequest = parser.preParse(notificationWithoutProtocolHeader("notifications/initialized"));
+        assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                    .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION))));
+    }
+
     @Test
     public void testParseInitializeWithoutProtocolHeaderOnBetaStillAllowed() throws Exception {
         betaProperty.set(true);

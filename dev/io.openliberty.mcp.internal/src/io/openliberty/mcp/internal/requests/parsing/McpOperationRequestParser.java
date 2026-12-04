@@ -272,12 +272,31 @@ public class McpOperationRequestParser {
             throw partialReq.parseException();
         }
 
-        // If there's no header, it could be a pre-init request, so defer checking the protocol version until
-        // we know which method is being called.
+        // With no header the version is interpreted as 2025-03-26, so partialReq.protocolVersion() is null here only
+        // when 2025-03-26 is not accepted (a header which is rejected has already thrown above).
+        // Whether that is an error depends on the method, so the check is deferred until we know which one it is.
         if (partialReq.protocolVersionHeader() == null) {
-            if (partialReq.method() == null || !partialReq.method().isPreInit()) {
+            RequestMethod method = partialReq.method();
+            if (method == null) {
+                validateProtocolVersion(partialReq);
+            } else if (method.isPreInit()) {
+                // [S5] /basic/transports/streamable-http: "A server that does not support such clients MUST reject a request
+                // without the header per Server Validation." and [S6]: "servers MUST return HTTP status 400 Bad Request".
+                // initialize and ping are exempt from the check only while some accepted version still has them.
+                // [S2] /basic/lifecycle: a modern-only server "SHOULD name the protocol versions it supports in any error
+                // it returns to an initialize request"; the code is free per [S3] ("the exact code is implementation-defined").
+                // The unsupported-version error does so (see [S7]).
+                if (!config.isAvailable(method)) {
+                    validateProtocolVersion(partialReq);
+                }
+            } else if (method.getMethodType() != RequestMethod.MethodType.NOTIFICATION || config.isAvailable(method)) {
                 validateProtocolVersion(partialReq);
             }
+            // Otherwise this is a notification which no accepted version has (notifications/initialized when only
+            // 2026-07-28 is accepted). It is skipped here so that parseRequestMethod reports method not found, which the
+            // transport turns into an empty 202. [S8] /basic/transports/streamable-http: "If the server accepts it, the
+            // server MUST return HTTP status code 202 Accepted with no body." and "header requirements for notification
+            // POSTs are not defined by this revision."
         }
 
         JsonRpcRequestTO requestTO = partialReq.requestTo();
