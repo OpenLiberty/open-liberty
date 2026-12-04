@@ -82,6 +82,21 @@ public final class ProtocolVersionRequests {
                     }
                     """;
 
+    private static final String PING_REQUEST = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "method": "ping"
+                    }
+                    """;
+
+    private static final String NOTIFICATION = """
+                    {
+                      "jsonrpc": "2.0",
+                      "method": "%s"
+                    }
+                    """;
+
     private static final String INITIALIZE_REQUEST = """
                     {
                       "jsonrpc": "2.0",
@@ -206,6 +221,34 @@ public final class ProtocolVersionRequests {
                                                 String expectedSupportedValues, Kind kind)
                     throws Exception {
         String response = newRequest(server, appName, headerVersion, null, String.format(INITIALIZE_REQUEST, clientProtocolVersion), 400).run(String.class);
+        assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
+    }
+
+    /**
+     * Sends a ping request and expects it to be rejected with HTTP 400 because of its MCP-Protocol-Version header.
+     *
+     * @param headerVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param kind whether the server is running as a beta or a GA runtime, which changes the form of the error response
+     */
+    public static void assertPingRejected(LibertyServer server, String appName, String headerVersion, String expectedSupportedValues, Kind kind)
+                    throws Exception {
+        String response = newRequest(server, appName, headerVersion, null, PING_REQUEST, 400).run(String.class);
+        assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
+    }
+
+    /**
+     * Sends a notification and expects it to be rejected with HTTP 400 because of its MCP-Protocol-Version header.
+     *
+     * @param headerVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param method the notification method, e.g. "notifications/initialized"
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param kind whether the server is running as a beta or a GA runtime, which changes the form of the error response
+     */
+    public static void assertNotificationRejected(LibertyServer server, String appName, String headerVersion, String method,
+                                                  String expectedSupportedValues, Kind kind)
+                    throws Exception {
+        String response = post(server, appName, headerVersion, null, NOTIFICATION.formatted(method), 400);
         assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
     }
 

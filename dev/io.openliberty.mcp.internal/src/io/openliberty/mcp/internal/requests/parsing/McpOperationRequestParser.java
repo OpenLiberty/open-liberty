@@ -262,34 +262,14 @@ public class McpOperationRequestParser {
      * Parse and validate the incoming request
      */
     public McpOperationRequest parse(McpOperationPartialRequest partialReq) throws IOException {
-        if (!isValidAcceptHeader(partialReq.acceptHeader())) {
-            throw new HttpResponseException(HttpServletResponse.SC_NOT_ACCEPTABLE);
-        }
+        validateHttpHeaders(partialReq);
 
-        if (partialReq.protocolVersionHeader() != null) {
-            validateProtocolVersion(partialReq);
-        }
-
+        // preParse could not read the request body. It saved the exception instead of throwing it, so throw it now.
         if (partialReq.parseException() != null) {
             throw partialReq.parseException();
         }
 
-        // If there's no header, it could be a pre-init request, so defer checking the protocol version until
-        // we know which method is being called.
-        if (partialReq.protocolVersionHeader() == null) {
-            if (partialReq.method() == null || !partialReq.method().isPreInit()) {
-                validateProtocolVersion(partialReq);
-            }
-        }
-
-        JsonRpcRequestTO requestTO = partialReq.requestTo();
-
-        // The body is the canonical source of the protocol version, so always check it against the header version
-        // (a missing header is interpreted as 2025-03-26). The version is null only for a pre-init request
-        // when 2025-03-26 is not accepted.
-        if (partialReq.protocolVersion() != null) {
-            HeaderValidation.validateProtocolVersionMatchesBody(partialReq.protocolVersion(), partialReq);
-        }
+        validateProtocolVersion(partialReq);
         HeaderValidation.validateMethodMatchesBody(partialReq.protocolVersion(), partialReq);
 
         // An invalid session id is reported first (HTTP 404). Then the method is checked, so an unknown method,
@@ -301,12 +281,69 @@ public class McpOperationRequestParser {
 
         validateSessionPresentIfRequired(session, method);
 
+        JsonRpcRequestTO requestTO = partialReq.requestTo();
         JsonObject args = requestTO.params() == null ? JsonObject.EMPTY_JSON_OBJECT : requestTO.params();
 
         ImplementationInfo clientInfo = parseClientInfo(partialReq, session, args);
         Map<String, Object> clientCapabilities = parseClientCapabilities(partialReq, session, args);
 
         return new McpOperationRequest(method, partialReq.protocolVersion(), partialReq.id(), session, args, clientInfo, clientCapabilities);
+    }
+
+    /**
+     * Rejects the request as having an unsupported protocol version if it has no usable one, which is when the
+     * protocol version header names a version that is not accepted, or is missing and 2025-03-26 is not accepted.
+     */
+    private void rejectIfNoUsableProtocolVersion(McpOperationPartialRequest partialReq) {
+        if (partialReq.protocolVersion() == null) {
+            throw unsupportedProtocolVersion(partialReq);
+        }
+    }
+
+    /**
+     * Rejects a request whose HTTP headers are not acceptable. The client must accept the content types MCP
+     * requires, and a protocol version header, if sent, must name an accepted version.
+     * <p>
+     * These problems are reported before any problem with the request body.
+     */
+    private void validateHttpHeaders(McpOperationPartialRequest partialReq) throws IOException {
+        if (!isValidAcceptHeader(partialReq.acceptHeader())) {
+            throw new HttpResponseException(HttpServletResponse.SC_NOT_ACCEPTABLE);
+        }
+
+        if (partialReq.protocolVersionHeader() != null) {
+            rejectIfNoUsableProtocolVersion(partialReq);
+        }
+    }
+
+    /**
+     * Rejects a request whose protocol version does not suit the request. Without a protocol version header,
+     * the method must be one which can be called before a version is negotiated. A protocol version in the request
+     * body must match the one in the header.
+     */
+    private void validateProtocolVersion(McpOperationPartialRequest partialReq) {
+        // A client sends initialize and ping before it has negotiated a version, so without the header. Only those
+        // are allowed without it. Any other request without it is rejected if 2025-03-26 is not accepted.
+        if (partialReq.protocolVersionHeader() == null && !isMethodAllowedWithNoProtocolHeader(partialReq.method())) {
+            rejectIfNoUsableProtocolVersion(partialReq);
+        }
+
+        // The body is the canonical source of the protocol version, so always check it against the header version
+        // (a missing header is interpreted as 2025-03-26). A request with no usable protocol version has nothing
+        // to check.
+        if (partialReq.protocolVersion() != null) {
+            HeaderValidation.validateProtocolVersionMatchesBody(partialReq.protocolVersion(), partialReq);
+        }
+    }
+
+    /**
+     * Returns whether the method may be called without the protocol version header, which is the case for a
+     * method sent before the protocol version is negotiated, provided an accepted version still has it.
+     *
+     * @param method the requested method, or {@code null} if it is not a known method
+     */
+    private boolean isMethodAllowedWithNoProtocolHeader(RequestMethod method) {
+        return method != null && method.isPreInit() && config.isSupportedInAnyEnabledVersion(method);
     }
 
     private ImplementationInfo parseClientInfo(McpOperationPartialRequest partialReq, McpSession session, JsonObject args) {
@@ -405,15 +442,6 @@ public class McpOperationRequestParser {
         }
 
         return true;
-    }
-
-    /**
-     * @param partialReq
-     */
-    private void validateProtocolVersion(McpOperationPartialRequest partialReq) {
-        if (partialReq.protocolVersion() == null) {
-            throw unsupportedProtocolVersion(partialReq);
-        }
     }
 
     private RuntimeException unsupportedProtocolVersion(McpOperationPartialRequest partialReq) {
