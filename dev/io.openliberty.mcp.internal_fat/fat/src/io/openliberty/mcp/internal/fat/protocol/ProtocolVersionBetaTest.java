@@ -44,7 +44,7 @@ import io.openliberty.mcp.internal.fat.utils.McpRequest;
 import io.openliberty.mcp.internal.fat.utils.ToolResponse;
 
 /**
- * Tests that the beta MCP protocol version 2026-07-28 is usable when the runtime is a beta runtime.
+ * Tests that MCP protocol version 2026-07-28 is usable when the runtime is a beta runtime.
  * <p>
  * {@link McpMainServerSuite} repeats its tests on a beta runtime (see {@link BetaRepeatAction}), and this class
  * is skipped in the repeat which runs on a normal runtime. The equivalent non-beta behaviour is covered in
@@ -57,11 +57,11 @@ public class ProtocolVersionBetaTest {
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
     private static final String APP_NAME = "protocolVersionBetaTest";
 
-    private static final String[] GA_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
+    private static final String[] EARLIER_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
     private static final String[] INVALID_VERSIONS = { "2026-07-29", "2026-7-28", "not-a-version" };
     private static final Map<String, Object> META_2026_07_28 = Map.of("io.modelcontextprotocol/protocolVersion", "2026-07-28",
                                                                       "io.modelcontextprotocol/clientCapabilities", Map.of());
-    /** The versions a beta runtime reports as supported: the beta version followed by the GA versions */
+    /** The versions a beta runtime reports as supported: 2026-07-28 followed by the earlier versions */
     private static final String ALL_VERSIONS = "2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26";
 
     private static final String ECHO_REQUEST = """
@@ -111,7 +111,7 @@ public class ProtocolVersionBetaTest {
     }
 
     @Test
-    public void testAcceptsBetaProtocolVersionHeaderOnBeta() throws Exception {
+    public void testAcceptsProtocolVersion2026_07_28HeaderOnBeta() throws Exception {
         McpRequest request = client.toolCallRequest("echo", Map.of("input", "Hello")).setMeta(META_2026_07_28);
 
         ToolResponse response = client.callMCPRaw(request)
@@ -126,7 +126,7 @@ public class ProtocolVersionBetaTest {
      * when a request says it is using 2026-07-28.
      */
     @Test
-    public void testRemovedRequestMethodsAreNotFoundInBetaProtocolVersion() throws Exception {
+    public void testRemovedRequestMethodsAreNotFoundInProtocolVersion2026_07_28() throws Exception {
         for (String method : new String[] { "initialize", "ping" }) {
             String request = """
                             {
@@ -166,7 +166,7 @@ public class ProtocolVersionBetaTest {
      * which gets no response body.
      */
     @Test
-    public void testRemovedNotificationIsIgnoredInBetaProtocolVersion() throws Exception {
+    public void testRemovedNotificationIsIgnoredInProtocolVersion2026_07_28() throws Exception {
         String notification = """
                         {
                           "jsonrpc": "2.0",
@@ -193,7 +193,7 @@ public class ProtocolVersionBetaTest {
      * missing session instead of being treated as an unknown method.
      */
     @Test
-    public void testRemovedMethodsAreRejectedBeforeMissingSessionCheckInBetaProtocolVersion() throws Exception {
+    public void testRemovedMethodsAreRejectedBeforeMissingSessionCheckInProtocolVersion2026_07_28() throws Exception {
         String ping = """
                         {
                           "jsonrpc": "2.0",
@@ -246,7 +246,7 @@ public class ProtocolVersionBetaTest {
      * so a removed method with an invalid session id returns HTTP 404.
      */
     @Test
-    public void testRemovedMethodWithInvalidSessionReturns404InBetaProtocolVersion() throws Exception {
+    public void testRemovedMethodWithInvalidSessionReturns404InProtocolVersion2026_07_28() throws Exception {
         String ping = """
                         {
                           "jsonrpc": "2.0",
@@ -270,7 +270,7 @@ public class ProtocolVersionBetaTest {
      * The methods removed in 2026-07-28 must still work in every earlier version on a beta runtime.
      */
     @Test
-    public void testRemovedMethodsStillWorkInGaProtocolVersionsOnBeta() throws Exception {
+    public void testRemovedMethodsStillWorkInEarlierProtocolVersionsOnBeta() throws Exception {
         String ping = """
                         {
                           "jsonrpc": "2.0",
@@ -278,7 +278,7 @@ public class ProtocolVersionBetaTest {
                           "method": "ping"
                         }
                         """;
-        for (String version : GA_VERSIONS) {
+        for (String version : EARLIER_VERSIONS) {
             String response = client.callMCPRaw(ping)
                                     .protocolVersion(version)
                                     .run()
@@ -290,7 +290,7 @@ public class ProtocolVersionBetaTest {
     }
 
     @Test
-    public void testInitializeNegotiatesBetaProtocolVersionOnBeta() throws Exception {
+    public void testInitializeNegotiatesProtocolVersion2026_07_28OnBeta() throws Exception {
         String request = """
                         {
                           "jsonrpc": "2.0",
@@ -314,11 +314,11 @@ public class ProtocolVersionBetaTest {
                                                                                                .run(String.class);
 
         String negotiated = new JSONObject(response).getJSONObject("result").getString("protocolVersion");
-        assertEquals("Expected the beta version to be negotiated on a beta runtime", "2026-07-28", negotiated);
+        assertEquals("Expected 2026-07-28 to be negotiated on a beta runtime", "2026-07-28", negotiated);
     }
 
     @Test
-    public void testSupportedValuesIncludeBetaVersionOnBeta() throws Exception {
+    public void testSupportedValuesIncludeVersion2026_07_28OnBeta() throws Exception {
         String response = client.callMCPRaw(ECHO_REQUEST)
                                 .protocolVersion("2022-02-02")
                                 .expectedStatus(400)
@@ -330,7 +330,7 @@ public class ProtocolVersionBetaTest {
 
     /**
      * Being a beta runtime must not make the server accept arbitrary versions: values which are not exactly a
-     * known version are still rejected, and the supported values list is exactly the beta plus GA versions.
+     * known version are still rejected, and the supported values list is exactly 2026-07-28 plus the earlier versions.
      */
     @Test
     public void testRejectsInvalidProtocolVersionsOnBeta() throws Exception {
@@ -346,11 +346,11 @@ public class ProtocolVersionBetaTest {
     }
 
     /**
-     * Every GA version must still be accepted as a header on a beta runtime.
+     * Every version earlier than 2026-07-28 must still be accepted as a header on a beta runtime.
      */
     @Test
-    public void testAcceptsEachGaProtocolVersionHeaderOnBeta() throws Exception {
-        for (String version : GA_VERSIONS) {
+    public void testAcceptsEachEarlierProtocolVersionHeaderOnBeta() throws Exception {
+        for (String version : EARLIER_VERSIONS) {
             ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
                                           .protocolVersion(version)
                                           .run(ToolResponse.class);
@@ -360,12 +360,12 @@ public class ProtocolVersionBetaTest {
     }
 
     /**
-     * Each GA version requested in {@code initialize} must still be negotiated as itself on a beta runtime,
-     * rather than being upgraded to the beta version.
+     * Each version earlier than 2026-07-28 requested in {@code initialize} must still be negotiated as itself on a beta runtime,
+     * rather than being upgraded to 2026-07-28.
      */
     @Test
-    public void testInitializeNegotiatesEachGaProtocolVersionOnBeta() throws Exception {
-        for (String version : GA_VERSIONS) {
+    public void testInitializeNegotiatesEachEarlierProtocolVersionOnBeta() throws Exception {
+        for (String version : EARLIER_VERSIONS) {
             String request = INITIALIZE_REQUEST.formatted(version);
 
             String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
@@ -384,14 +384,14 @@ public class ProtocolVersionBetaTest {
     public void testMcpRequestExtractsClientInfoFromMetaOnBeta() throws Exception {
         String meta = """
                         "io.modelcontextprotocol/clientInfo": {
-                          "name": "beta-test-client",
-                          "title": "Beta Custom Client",
+                          "name": "test-client",
+                          "title": "Custom Client",
                           "version": "2.0.0"
                         },
                         "io.modelcontextprotocol/clientCapabilities": {}
                         """;
 
-        assertDescribeClientTitleResponse(meta, "Beta Custom Client");
+        assertDescribeClientTitleResponse(meta, "Custom Client");
     }
 
     /**
@@ -469,7 +469,7 @@ public class ProtocolVersionBetaTest {
     public void testMcpRequestWithoutClientCapabilitiesRejectsOnBeta() throws Exception {
         String meta = """
                         "io.modelcontextprotocol/clientInfo": {
-                          "name": "beta-test-client",
+                          "name": "test-client",
                           "version": "2.0.0"
                         }
                         """;
@@ -502,7 +502,7 @@ public class ProtocolVersionBetaTest {
     public void testMcpRequestReturnsProtocolVersionCapabilitiesAndClientInfoOnBeta() throws Exception {
         String meta = """
                         "io.modelcontextprotocol/clientInfo": {
-                          "name": "beta-test-client",
+                          "name": "test-client",
                           "version": "2.0.0"
                         },
                         "io.modelcontextprotocol/clientCapabilities": {
@@ -511,7 +511,7 @@ public class ProtocolVersionBetaTest {
                         }
                         """;
 
-        assertDescribeMcpRequestResponse(meta, "version=2026-07-28;caps=[roots, sampling];client=beta-test-client");
+        assertDescribeMcpRequestResponse(meta, "version=2026-07-28;caps=[roots, sampling];client=test-client");
     }
 
     /**
