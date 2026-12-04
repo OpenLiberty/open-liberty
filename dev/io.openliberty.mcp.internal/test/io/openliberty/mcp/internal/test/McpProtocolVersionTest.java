@@ -28,13 +28,13 @@ public class McpProtocolVersionTest {
     public BetaPropertyRule betaProperty = new BetaPropertyRule();
 
     @Test(expected = NoSuchElementException.class)
-    public void testParseBetaVersionRejectedOnNonBeta() {
+    public void testParseV2026_07_28RejectedOnNonBeta() {
         betaProperty.set(false);
         McpProtocolVersion.parse("2026-07-28");
     }
 
     @Test
-    public void testParseBetaVersionAcceptedOnBeta() {
+    public void testParseV20260728AcceptedOnBeta() {
         betaProperty.set(true);
         assertEquals(McpProtocolVersion.V_2026_07_28, McpProtocolVersion.parse("2026-07-28"));
     }
@@ -61,7 +61,7 @@ public class McpProtocolVersionTest {
     }
 
     @Test
-    public void testParseGaVersionsOnNonBeta() {
+    public void testParseVersionsEarlierThanV2026_07_28OnNonBeta() {
         betaProperty.set(false);
         assertEquals(McpProtocolVersion.V_2025_11_25, McpProtocolVersion.parse("2025-11-25"));
         assertEquals(McpProtocolVersion.V_2025_06_18, McpProtocolVersion.parse("2025-06-18"));
@@ -69,14 +69,14 @@ public class McpProtocolVersionTest {
     }
 
     @Test
-    public void testAvailableValuesExcludesBetaOnNonBeta() {
+    public void testAvailableValuesExcludesV2026_07_28OnNonBeta() {
         betaProperty.set(false);
         assertFalse(Arrays.asList(McpProtocolVersion.availableValues()).contains(McpProtocolVersion.V_2026_07_28));
         assertEquals(3, McpProtocolVersion.availableValues().length);
     }
 
     @Test
-    public void testAvailableValuesIncludesBetaOnBeta() {
+    public void testAvailableValuesIncludesV2026_07_28OnBeta() {
         betaProperty.set(true);
         assertTrue(Arrays.asList(McpProtocolVersion.availableValues()).contains(McpProtocolVersion.V_2026_07_28));
         assertEquals(McpProtocolVersion.values().length, McpProtocolVersion.availableValues().length);
@@ -94,13 +94,13 @@ public class McpProtocolVersionTest {
     }
 
     @Test(expected = NoSuchElementException.class)
-    public void testAdapterRejectsBetaVersionOnNonBeta() throws Exception {
+    public void testAdapterRejectsV2026_07_28OnNonBeta() throws Exception {
         betaProperty.set(false);
         new McpProtocolVersion.McpProtocolVersionAdapter().adaptFromJson("2026-07-28");
     }
 
     @Test
-    public void testAdapterRoundTripsBetaVersionOnBeta() throws Exception {
+    public void testAdapterRoundTripsV2026_07_28OnBeta() throws Exception {
         betaProperty.set(true);
         McpProtocolVersion.McpProtocolVersionAdapter adapter = new McpProtocolVersion.McpProtocolVersionAdapter();
         assertEquals(McpProtocolVersion.V_2026_07_28, adapter.adaptFromJson("2026-07-28"));
@@ -134,7 +134,7 @@ public class McpProtocolVersionTest {
 
     /**
      * On a non-beta runtime {@link McpProtocolVersion#latest()} is the newest version which is available,
-     * so it is never the beta version.
+     * so it is never 2026-07-28.
      */
     @Test
     public void testLatestOnNonBeta() {
