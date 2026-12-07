@@ -541,7 +541,7 @@ public class JwKRetriever {
         if (keyType == JwkKeyType.PRIVATE){
             return KeyAlgorithmChecker.isRSAEncryptionAlgorithm(algorithm) || KeyAlgorithmChecker.isECEncryptionAlgorithm(algorithm);
         }
-        return KeyAlgorithmChecker.isRSAlgorithm(algorithm) || KeyAlgorithmChecker.isESAlgorithm(algorithm);
+        return KeyAlgorithmChecker.isRSAlgorithm(algorithm) || KeyAlgorithmChecker.isESAlgorithm(algorithm) || KeyAlgorithmChecker.isMlDsaAlgorithm(algorithm);
     }
 
     @Sensitive
@@ -757,6 +757,8 @@ public class JwKRetriever {
             jwk = getRsaJwk(keyEntry);
         } else if (JwkConstants.EC.equalsIgnoreCase(kty)) {
             jwk = getEllipticCurveJwk(keyEntry, algorithm);
+        } else if (JwkConstants.AKP.equalsIgnoreCase(kty)) {
+            jwk = getAlgorithmKeyPairJwk(keyEntry, algorithm);
         }
         return jwk;
     }
@@ -775,6 +777,14 @@ public class JwKRetriever {
         if (algorithm != null && (algorithm.startsWith("ES") || algorithm.startsWith("ECDH-ES"))) { // ES256, ES384, ES512
             return Jose4jEllipticCurveJWK.getInstance(thing); // if implemented
                                                               // ES256
+        }
+        return null;
+    }
+
+    @Sensitive
+    JWK getAlgorithmKeyPairJwk(@Sensitive JSONObject thing, String algorithm) {
+        if (algorithm != null && KeyAlgorithmChecker.isMlDsaAlgorithm(algorithm)) {
+            return Jose4jAlgorithmKeyPairJWK.getInstance(thing);
         }
         return null;
     }

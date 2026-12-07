@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    Copyright (c) 2019, 2024 IBM Corporation and others.
+    Copyright (c) 2019, 2026 IBM Corporation and others.
     All rights reserved. This program and the accompanying materials
     are made available under the terms of the Eclipse Public License 2.0
     which accompanies this distribution, and is available at
@@ -61,6 +61,9 @@
             <Option label="%signatureAlgorithm.NONE" value="none" />
             <Option label="%signatureAlgorithm.RS256" value="RS256" />
             <Option label="%signatureAlgorithm.HS256" value="HS256" />
+            <Option label="%signatureAlgorithm.ML-DSA-44" value="ML-DSA-44" />
+            <Option label="%signatureAlgorithm.ML-DSA-65" value="ML-DSA-65" />
+            <Option label="%signatureAlgorithm.ML-DSA-87" value="ML-DSA-87" />
          </AD>
          <!--  keystoreRef default value is also hardcoded in OidcServerConfigImpl -->
          <AD id="keyStoreRef" name="%keyStoreRef" description="%keyStoreRef.desc" required="false" type="String" default="opKeyStore" ibmui:uiReference="com.ibm.ws.ssl.keystore" />
@@ -185,7 +188,10 @@
 			<Option label="%signatureAlgorithm.NONE" value="none" />
 			<Option label="%signatureAlgorithm.RS256" value="RS256" />
 			<Option label="%signatureAlgorithm.HS256" value="HS256" />
-		</AD>	
+			<Option label="%signatureAlgorithm.ML-DSA-44" value="ML-DSA-44" />
+			<Option label="%signatureAlgorithm.ML-DSA-65" value="ML-DSA-65" />
+			<Option label="%signatureAlgorithm.ML-DSA-87" value="ML-DSA-87" />
+		</AD>
 			
 		<AD id="scopesSupported" name="%scopesSupported" description="%scopesSupported.desc"
 			required="false" type="String" cardinality="2147483647" default="openid, general, profile, email, address, phone"/>	

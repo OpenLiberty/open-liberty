@@ -28,6 +28,7 @@ import componenttest.rules.repeater.RepeatTests;
         AlwaysPassesTest.class,
         JwtConsumerApiBasicTests.class,
         JwtConsumerApiConfigTests.class,
+        JwtConsumerApiMlDsaTests.class,
         JwtConsumerApiConfigBlankIdTests.class,
         JwtConsumerApiConfigWithGlobalTrustTests.class,
         JwtConsumerAPIMinimumHSARunnableConfigTests.class,
