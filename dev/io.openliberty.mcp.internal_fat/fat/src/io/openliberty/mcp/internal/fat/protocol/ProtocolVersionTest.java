@@ -10,10 +10,11 @@
 package io.openliberty.mcp.internal.fat.protocol;
 
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
+import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
-import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_APPLICATION_JSON;
+import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -29,7 +30,6 @@ import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.skyscreamer.jsonassert.JSONAssert;
 
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
@@ -37,7 +37,10 @@ import componenttest.topology.utils.HttpRequest;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
+import io.openliberty.mcp.internal.fat.utils.McpClient.McpDetailedAuthResponse;
+import io.openliberty.mcp.internal.fat.utils.McpRequest;
 import io.openliberty.mcp.internal.fat.utils.TestConstants;
+import io.openliberty.mcp.internal.fat.utils.ToolResponse;
 
 /**
  * Tests the protocol version handling on a normal (non-beta) runtime. This class is skipped in the
@@ -66,21 +69,6 @@ public class ProtocolVersionTest {
                       }
                     }
                     """;
-
-    private static final String ECHO_RESPONSE = """
-                    {
-                      "id": 1,
-                      "jsonrpc": "2.0",
-                      "result": {
-                        "content": [
-                          {
-                            "type": "text",
-                            "text": "Hello"
-                          }
-                        ],
-                        "isError": false
-                      }
-                    }""";
 
     @Rule
     public McpClient client = McpClient.builder(serverLifecycle.getServer(), "/" + APP_NAME).build();
@@ -113,56 +101,19 @@ public class ProtocolVersionTest {
                         }
                         """;
 
-        HttpRequest httpRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
-                                                                                                       .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                                       .requestProp(MCP_SESSION_ID, client.getSessionId())
-                                                                                                       .jsonBody(request)
-                                                                                                       .method("POST")
-                                                                                                       .expectCode(200);
-        String response = httpRequest.run(String.class);
+        McpDetailedAuthResponse response = client.callMCPRaw(request).noProtocolVersion().run();
 
-        String expectedResponse = """
-                        {
-                          "id": 1,
-                          "jsonrpc": "2.0",
-                          "result": {
-                            "content": [
-                              {
-                                "type": "text",
-                                "text": "Hello"
-                              }
-                            ],
-                            "isError": false
-                          }
-                        }""";
-
-        JSONAssert.assertEquals(expectedResponse, response, true);
-
-        String contentType = httpRequest.getResponseHeader("Content-Type");
-        assertThat(contentType, containsString(VALUE_APPLICATION_JSON));
+        ToolResponse toolResponse = response.body(ToolResponse.class);
+        assertThat(toolResponse, toolResponse().withTextContent("Hello"));
     }
 
     @Test
     public void testInitializeDoesNotNeedMcpProtocolVersionHeader() throws Exception {
-        String request = """
-                        {
-                          "jsonrpc": "2.0",
-                          "id": 1,
-                          "method": "initialize",
-                         "params": {
-                            "protocolVersion": "2025-11-25",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
-                            },
-                            "rootUri": "file:/test/root"
-                          }
-                        }
-                        """;
+        McpRequest request = client.request("initialize", initializeParams());
 
         HttpRequest httpRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                        .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                                       .jsonBody(request)
+                                                                                                       .jsonBody(request.toString())
                                                                                                        .method("POST")
                                                                                                        .expectCode(200);
         String response = httpRequest.run(String.class);
@@ -211,24 +162,11 @@ public class ProtocolVersionTest {
      */
     @Test
     public void testInitializeWithBetaProtocolVersionFallsBackOnNonBeta() throws Exception {
-        String request = """
-                        {
-                          "jsonrpc": "2.0",
-                          "id": 1,
-                          "method": "initialize",
-                          "params": {
-                            "protocolVersion": "2026-07-28",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
-                            }
-                          }
-                        }
-                        """;
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", "2026-07-28"));
 
         String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                               .jsonBody(request)
+                                                                                               .jsonBody(request.toString())
                                                                                                .method("POST")
                                                                                                .expectCode(200)
                                                                                                .run(String.class);
@@ -244,12 +182,34 @@ public class ProtocolVersionTest {
     @Test
     public void testAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
         for (String version : GA_VERSIONS) {
-            String response = client.callMCPRaw(ECHO_REQUEST)
-                                    .protocolVersion(version)
-                                    .run()
-                                    .body();
+            ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
+                                          .protocolVersion(version)
+                                          .run(ToolResponse.class);
 
-            JSONAssert.assertEquals("Unexpected response for MCP-Protocol-Version " + version, ECHO_RESPONSE, response, true);
+            assertThat("Unexpected response for MCP-Protocol-Version " + version, response, toolResponse().withTextContent("Hello"));
+        }
+    }
+
+    /**
+     * Deleting a session must still work on a non-beta runtime with each GA version in the
+     * {@code MCP-Protocol-Version} header, and with no header. A repeated delete must then find no session.
+     */
+    @Test
+    public void testSessionDeleteAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
+        String[] versionsToTest = { GA_VERSIONS[0], GA_VERSIONS[1], GA_VERSIONS[2], null };
+        for (String version : versionsToTest) {
+            McpRequest request = client.request("initialize", initializeParams());
+            HttpRequest initRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
+                                                                                                           .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
+                                                                                                           .jsonBody(request.toString())
+                                                                                                           .method("POST")
+                                                                                                           .expectCode(200);
+            initRequest.run(String.class);
+            String sessionId = initRequest.getResponseHeader(MCP_SESSION_ID);
+            assertNotNull("Expected session ID for initialize", sessionId);
+
+            ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 200);
+            ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 404);
         }
     }
 
@@ -262,22 +222,6 @@ public class ProtocolVersionTest {
             String response = initialize(version);
             String negotiated = new JSONObject(response).getJSONObject("result").getString("protocolVersion");
             assertEquals("Expected " + version + " to be negotiated as itself", version, negotiated);
-        }
-    }
-
-    /**
-     * Deleting a session must still work on a non-beta runtime with each GA version in the
-     * {@code MCP-Protocol-Version} header, and with no header. A repeated delete must then find no session.
-     */
-    @Test
-    public void testSessionDeleteAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
-        String[] headerVersions = { GA_VERSIONS[0], GA_VERSIONS[1], GA_VERSIONS[2], null };
-        for (String version : headerVersions) {
-            String sessionId = ProtocolVersionRequests.initialize(serverLifecycle.getServer(), APP_NAME, null, GA_VERSIONS[0]).sessionId();
-            assertNotNull("Expected a session to be created for the delete with header " + version, sessionId);
-
-            ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 200);
-            ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 404);
         }
     }
 
@@ -300,25 +244,69 @@ public class ProtocolVersionTest {
         }
     }
 
-    private String initialize(String protocolVersion) throws Exception {
+    @Test
+    public void testMcpRequestUsesSessionClientInfoOnNonBeta() throws Exception {
         String request = """
                         {
                           "jsonrpc": "2.0",
                           "id": 1,
-                          "method": "initialize",
+                          "method": "tools/call",
                           "params": {
-                            "protocolVersion": "%s",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
+                            "name": "unannotatedArgTool",
+                            "arguments": {
+                              "name": "World",
+                              "count": 1
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/clientInfo": {
+                                "name": "ignored-client",
+                                "title": "Ignored Client Title",
+                                "version": "9.9.9"
+                              }
                             }
                           }
                         }
-                        """.formatted(protocolVersion);
+                        """;
+
+        ToolResponse response = client.callMCPRaw(request).run(ToolResponse.class);
+        assertThat(response, toolResponse().withTextContent("hello World of FAT Test Client"));
+    }
+
+    @Test
+    public void testMcpRequestUsesSessionDataAndIgnoresMetaOnNonBeta() throws Exception {
+        String request = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "checkMcpRequest",
+                            "_meta": {
+                              "io.modelcontextprotocol/clientInfo": {
+                                "name": "ignored-client",
+                                "title": "Ignored Client Title",
+                                "version": "9.9.9",
+                                "description": "Ignored Description",
+                                "websiteUrl": "https://ignored.org"
+                              },
+                              "io.modelcontextprotocol/clientCapabilities": {
+                                "ignoredCap": true
+                              }
+                            }
+                          }
+                        }
+                        """;
+
+        ToolResponse response = client.callMCPRaw(request).run(ToolResponse.class);
+        assertThat(response, toolResponse().withTextContent("OK"));
+    }
+
+    private String initialize(String protocolVersion) throws Exception {
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", protocolVersion));
 
         return new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                     .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                    .jsonBody(request)
+                                                                                    .jsonBody(request.toString())
                                                                                     .method("POST")
                                                                                     .expectCode(200)
                                                                                     .run(String.class);

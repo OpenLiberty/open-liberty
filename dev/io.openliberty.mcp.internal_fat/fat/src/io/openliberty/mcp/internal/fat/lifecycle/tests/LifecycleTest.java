@@ -10,7 +10,10 @@
 package io.openliberty.mcp.internal.fat.lifecycle.tests;
 
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
-import static org.junit.Assert.assertNotNull;
+import static io.openliberty.mcp.internal.fat.utils.JsonRpcErrorCode.METHOD_NOT_FOUND;
+import static io.openliberty.mcp.internal.fat.utils.JsonRpcResponseMatcher.jsonRpcResponse;
+import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
+import static org.hamcrest.MatcherAssert.assertThat;
 
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -25,6 +28,7 @@ import org.skyscreamer.jsonassert.JSONCompareMode;
 import componenttest.custom.junit.runner.FATRunner;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
+import io.openliberty.mcp.internal.fat.utils.McpRequest;
 
 /**
  *
@@ -53,35 +57,14 @@ public class LifecycleTest {
 
     @Test
     public void testInitialization() throws Exception {
-        String request = """
-                        {
-                          "jsonrpc": "2.0",
-                          "id": "1",
-                          "method": "initialize",
-                          "params": {
-                            "protocolVersion": "2025-11-25",
-                            "capabilities": {
-                              "roots": {
-                                "listChanged": true
-                              },
-                              "sampling": {},
-                              "elicitation": {}
-                            },
-                            "clientInfo": {
-                              "name": "ExampleClient",
-                              "title": "Example Client Display Name",
-                              "version": "1.0.0"
-                            }
-                          }
-                        }
-                        """;
+        McpRequest request = client.request("initialize", initializeParams());
 
-        String response = client.callMCP(request);
+        String response = client.callMCP(request.toString());
 
         String expectedResponse = """
                         {
                           "jsonrpc": "2.0",
-                          "id": "1",
+                          "id": "%s",
                           "result": {
                             "protocolVersion": "2025-11-25",
                             "capabilities": {
@@ -95,7 +78,7 @@ public class LifecycleTest {
                             }
                           }
                         }
-                        """;
+                        """.formatted(request.getId());
         JSONAssert.assertEquals(expectedResponse, response, JSONCompareMode.STRICT);
     }
 
@@ -150,21 +133,30 @@ public class LifecycleTest {
                         }
                         """;
 
-        String response = client.callMCP(request);
-        assertNotNull("Response must not be null for an unknown method", response);
+        assertThat(client.call(request),
+                   jsonRpcResponse().withErrorCode(METHOD_NOT_FOUND)
+                                    .withErrorMessage("Method not found")
+                                    .withErrorDataItems("nonexistent/method not found"));
+    }
 
-        String expectedError = """
+    /**
+     * Verifies that an invalid session id is reported (HTTP 404) before the method is checked,
+     * so a request for an unknown method with an invalid session id does not return method not found.
+     */
+    @Test
+    public void testUnknownMethodWithInvalidSessionReturns404() throws Exception {
+        String request = """
                         {
                           "jsonrpc": "2.0",
-                          "id": "neg-2",
-                          "error": {
-                            "code": -32601,
-                            "message": "Method not found",
-                            "data": ["nonexistent/method not found"]
-                          }
+                          "id": "neg-3",
+                          "method": "nonexistent/method"
                         }
                         """;
-        JSONAssert.assertEquals(expectedError, response, JSONCompareMode.STRICT);
+
+        client.callMCPRaw(request)
+              .sessionId("nonExistentSession")
+              .expectedStatus(404)
+              .run();
     }
 
     /**

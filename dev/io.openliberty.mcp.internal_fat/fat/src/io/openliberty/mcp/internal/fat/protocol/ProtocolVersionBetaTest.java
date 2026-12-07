@@ -9,13 +9,18 @@
  *******************************************************************************/
 package io.openliberty.mcp.internal.fat.protocol;
 
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertUnsupportedProtocolVersionError;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
+import static io.openliberty.mcp.internal.fat.utils.JsonRpcResponseMatcher.jsonRpcResponse;
+import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
-import static org.hamcrest.Matchers.containsString;
+import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThat;
 import static org.junit.Assert.assertTrue;
+
+import java.util.Map;
 
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
@@ -30,10 +35,14 @@ import org.skyscreamer.jsonassert.JSONAssert;
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import componenttest.topology.utils.HttpRequest;
+import io.openliberty.mcp.internal.fat.protocol.betaRequestApp.BetaRequestTools;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
 import io.openliberty.mcp.internal.fat.suite.McpMainServerSuite;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
+import io.openliberty.mcp.internal.fat.utils.JsonRpcResponse;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
+import io.openliberty.mcp.internal.fat.utils.McpRequest;
+import io.openliberty.mcp.internal.fat.utils.ToolResponse;
 
 /**
  * Tests that the beta MCP protocol version 2026-07-28 is usable when the runtime is a beta runtime.
@@ -51,6 +60,10 @@ public class ProtocolVersionBetaTest {
 
     private static final String[] GA_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
     private static final String[] INVALID_VERSIONS = { "2026-07-29", "2026-7-28", "not-a-version" };
+    private static final Map<String, Object> META_2026_07_28 = Map.of("io.modelcontextprotocol/protocolVersion", "2026-07-28",
+                                                                      "io.modelcontextprotocol/clientCapabilities", Map.of());
+    /** The versions a beta runtime reports as supported: the beta version followed by the GA versions */
+    private static final String ALL_VERSIONS = "2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26";
 
     private static final String ECHO_REQUEST = """
                     {
@@ -66,43 +79,15 @@ public class ProtocolVersionBetaTest {
                     }
                     """;
 
-    private static final String ECHO_RESPONSE = """
-                    {
-                      "id": 1,
-                      "jsonrpc": "2.0",
-                      "result": {
-                        "content": [
-                          {
-                            "type": "text",
-                            "text": "Hello"
-                          }
-                        ],
-                        "isError": false
-                      }
-                    }""";
-
-    private static final String INITIALIZE_REQUEST = """
-                    {
-                      "jsonrpc": "2.0",
-                      "id": 1,
-                      "method": "initialize",
-                      "params": {
-                        "protocolVersion": "%s",
-                        "clientInfo": {
-                          "name": "test-client",
-                          "version": "0.1"
-                        }
-                      }
-                    }
-                    """;
-
     @Rule
     public McpClient client = McpClient.builder(serverLifecycle.getServer(), "/" + APP_NAME).build();
 
     @BeforeClass
     public static void setup() throws Exception {
         serverLifecycle.getServer().setMarkToEndOfLog();
-        WebArchive war = ShrinkWrap.create(WebArchive.class, APP_NAME + ".war").addPackage(BasicTools.class.getPackage());
+        WebArchive war = ShrinkWrap.create(WebArchive.class, APP_NAME + ".war")
+                                   .addPackage(BasicTools.class.getPackage())
+                                   .addPackage(BetaRequestTools.class.getPackage());
         serverLifecycle.deployDropinApp(war);
     }
 
@@ -113,34 +98,189 @@ public class ProtocolVersionBetaTest {
 
     @Test
     public void testAcceptsBetaProtocolVersionHeaderOnBeta() throws Exception {
-        String response = client.callMCPRaw(ECHO_REQUEST)
-                                .protocolVersion("2026-07-28")
-                                .run()
-                                .body();
+        McpRequest request = client.toolCallRequest("echo", Map.of("input", "Hello")).setMeta(META_2026_07_28);
+        ToolResponse response = client.callMCPRaw(request)
+                                      .protocolVersion("2026-07-28")
+                                      .run(ToolResponse.class);
 
-        JSONAssert.assertEquals(ECHO_RESPONSE, response, true);
+        assertThat(response, toolResponse().withTextContent("Hello"));
     }
 
+    /**
+     * {@code initialize} and {@code ping} do not exist in 2026-07-28, so they must fail as if they were unknown methods
+     * when a request says it is using 2026-07-28.
+     */
     @Test
-    public void testInitializeNegotiatesBetaProtocolVersionOnBeta() throws Exception {
-        String request = """
+    public void testRemovedRequestMethodsAreNotFoundInBetaProtocolVersion() throws Exception {
+        for (String method : new String[] { "initialize", "ping" }) {
+            String request = """
+                            {
+                              "jsonrpc": "2.0",
+                              "id": 1,
+                              "method": "%s",
+                              "params": {
+                                "_meta": {
+                                  "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                                }
+                              }
+                            }
+                            """.formatted(method);
+
+            String response = client.callMCPRaw(request)
+                                    .protocolVersion("2026-07-28")
+                                    .run()
+                                    .body();
+
+            String expected = """
+                            {
+                              "jsonrpc": "2.0",
+                              "id": 1,
+                              "error": {
+                                "code": -32601,
+                                "message": "Method not found",
+                                "data": ["%s not found"]
+                              }
+                            }
+                            """.formatted(method);
+            JSONAssert.assertEquals("Unexpected response for " + method, expected, response, true);
+        }
+    }
+
+    /**
+     * {@code notifications/initialized} does not exist in 2026-07-28, so it is treated as an unknown notification,
+     * which gets no response body.
+     */
+    @Test
+    public void testRemovedNotificationIsIgnoredInBetaProtocolVersion() throws Exception {
+        String notification = """
                         {
                           "jsonrpc": "2.0",
-                          "id": 1,
-                          "method": "initialize",
+                          "method": "notifications/initialized",
                           "params": {
-                            "protocolVersion": "2026-07-28",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
                             }
                           }
                         }
                         """;
 
+        var response = client.callMCPRaw(notification)
+                             .protocolVersion("2026-07-28")
+                             .expectedStatus(202)
+                             .run();
+
+        assertTrue("Expected no response body but was: " + response.body(), response.body() == null || response.body().isBlank());
+    }
+
+    /**
+     * This application is stateful, but the methods removed in 2026-07-28 must be rejected as unknown methods
+     * before the missing-session check. Otherwise a request without a session would fail with HTTP 400 for the
+     * missing session instead of being treated as an unknown method.
+     */
+    @Test
+    public void testRemovedMethodsAreRejectedBeforeMissingSessionCheckInBetaProtocolVersion() throws Exception {
+        String ping = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "ping",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+        String pingResponse = client.callMCPRaw(ping)
+                                    .protocolVersion("2026-07-28")
+                                    .run()
+                                    .body();
+        JSONAssert.assertEquals("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "error": {
+                            "code": -32601,
+                            "message": "Method not found",
+                            "data": ["ping not found"]
+                          }
+                        }
+                        """, pingResponse, true);
+
+        String notification = """
+                        {
+                          "jsonrpc": "2.0",
+                          "method": "notifications/initialized",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+        var notificationResponse = client.callMCPRaw(notification)
+                                         .protocolVersion("2026-07-28")
+                                         .expectedStatus(202)
+                                         .run();
+        assertTrue("Expected no response body but was: " + notificationResponse.body(),
+                   notificationResponse.body() == null || notificationResponse.body().isBlank());
+    }
+
+    /**
+     * An invalid session id is reported before the method is checked, as for any other method,
+     * so a removed method with an invalid session id returns HTTP 404.
+     */
+    @Test
+    public void testRemovedMethodWithInvalidSessionReturns404InBetaProtocolVersion() throws Exception {
+        String ping = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "ping",
+                          "params": {
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                            }
+                          }
+                        }
+                        """;
+        client.callMCPRaw(ping)
+              .sessionId("nonExistentSession")
+              .protocolVersion("2026-07-28")
+              .expectedStatus(404)
+              .run();
+    }
+
+    /**
+     * The methods removed in 2026-07-28 must still work in every earlier version on a beta runtime.
+     */
+    @Test
+    public void testRemovedMethodsStillWorkInGaProtocolVersionsOnBeta() throws Exception {
+        String ping = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "ping"
+                        }
+                        """;
+        for (String version : GA_VERSIONS) {
+            String response = client.callMCPRaw(ping)
+                                    .protocolVersion(version)
+                                    .run()
+                                    .body();
+
+            JSONAssert.assertEquals("Unexpected ping response for MCP-Protocol-Version " + version,
+                                    "{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {}}", response, true);
+        }
+    }
+
+    @Test
+    public void testInitializeNegotiatesBetaProtocolVersionOnBeta() throws Exception {
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", "2026-07-28"));
+
         String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                               .jsonBody(request)
+                                                                                               .jsonBody(request.toString())
                                                                                                .method("POST")
                                                                                                .expectCode(200)
                                                                                                .run(String.class);
@@ -157,9 +297,7 @@ public class ProtocolVersionBetaTest {
                                 .run()
                                 .body();
 
-        assertThat("Expected error message about invalid protocol version",
-                   response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-        assertSupportedValuesAreBetaAndGa(response);
+        assertUnsupportedProtocolVersionError("2022-02-02", response, ALL_VERSIONS);
     }
 
     /**
@@ -175,9 +313,7 @@ public class ProtocolVersionBetaTest {
                                     .run()
                                     .body();
 
-            assertThat("Expected error message about invalid protocol version for " + version,
-                       response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-            assertSupportedValuesAreBetaAndGa(response);
+            assertUnsupportedProtocolVersionError(version, response, ALL_VERSIONS);
         }
     }
 
@@ -187,12 +323,11 @@ public class ProtocolVersionBetaTest {
     @Test
     public void testAcceptsEachGaProtocolVersionHeaderOnBeta() throws Exception {
         for (String version : GA_VERSIONS) {
-            String response = client.callMCPRaw(ECHO_REQUEST)
-                                    .protocolVersion(version)
-                                    .run()
-                                    .body();
+            ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
+                                          .protocolVersion(version)
+                                          .run(ToolResponse.class);
 
-            JSONAssert.assertEquals("Unexpected response for MCP-Protocol-Version " + version, ECHO_RESPONSE, response, true);
+            assertThat("Unexpected response for MCP-Protocol-Version " + version, response, toolResponse().withTextContent("Hello"));
         }
     }
 
@@ -203,11 +338,11 @@ public class ProtocolVersionBetaTest {
     @Test
     public void testInitializeNegotiatesEachGaProtocolVersionOnBeta() throws Exception {
         for (String version : GA_VERSIONS) {
-            String request = INITIALIZE_REQUEST.formatted(version);
+            McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", version));
 
             String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                    .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                                   .jsonBody(request)
+                                                                                                   .jsonBody(request.toString())
                                                                                                    .method("POST")
                                                                                                    .expectCode(200)
                                                                                                    .run(String.class);
@@ -217,17 +352,233 @@ public class ProtocolVersionBetaTest {
         }
     }
 
-    /**
-     * Asserts that the supported values listed in an unsupported-version error response are exactly the beta
-     * version followed by the GA versions, in order.
-     */
-    private static void assertSupportedValuesAreBetaAndGa(String response) {
-        String marker = "Supported values: ";
-        int start = response.indexOf(marker);
-        assertTrue("Expected the response to list the supported values but was: " + response, start >= 0);
+    @Test
+    public void testMcpRequestExtractsClientInfoFromMetaOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientInfo": {
+                          "name": "beta-test-client",
+                          "title": "Beta Custom Client",
+                          "version": "2.0.0"
+                        },
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
 
-        String supportedValues = response.substring(start + marker.length()).trim();
-        assertEquals("Expected the supported values to be exactly the beta and GA versions",
-                     "2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26", supportedValues);
+        assertDescribeClientTitleResponse(meta, "Beta Custom Client");
     }
+
+    /**
+     * Only the title is omitted, the title defaults to the name
+     */
+    @Test
+    public void testMcpRequestExtractsClientInfoWithoutTitleOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientInfo": {
+                          "name": "no-title-client",
+                          "version": "1.0.0"
+                        },
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertDescribeClientTitleResponse(meta, "no-title-client");
+    }
+
+    /**
+     * clientInfo is optional, so a request without it reports unknown client info
+     */
+    @Test
+    public void testMcpRequestReturnsUnknownClientInfoWhenNoClientInfoOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertDescribeClientTitleResponse(meta, "Unknown");
+    }
+
+    /**
+     * Unprefixed keys are application-defined metadata, they must not be treated as the MCP client info
+     */
+    @Test
+    public void testMcpRequestIgnoresUnprefixedClientInfoOnBeta() throws Exception {
+        String meta = """
+                        "clientInfo": {
+                          "name": "app-defined",
+                          "title": "App Defined",
+                          "version": "1.0.0"
+                        },
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertDescribeClientTitleResponse(meta, "Unknown");
+    }
+
+    @Test
+    public void testMcpRequestWithInvalidClientInfoRejectsOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientInfo": "not-an-object",
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertToolCallInvalidParams(meta);
+    }
+
+    /**
+     * clientInfo is optional, but if it is present then its name and version are required
+     */
+    @Test
+    public void testMcpRequestWithClientInfoMissingRequiredFieldsRejectsOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientInfo": { "title": "Missing Name and Version" },
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertToolCallInvalidParams(meta);
+    }
+
+    /**
+     * clientCapabilities is required in the request _meta, even if the _meta has other valid entries
+     */
+    @Test
+    public void testMcpRequestWithoutClientCapabilitiesRejectsOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientInfo": {
+                          "name": "beta-test-client",
+                          "version": "2.0.0"
+                        }
+                        """;
+
+        assertToolCallInvalidParams(meta);
+    }
+
+    @Test
+    public void testMcpRequestWithInvalidClientCapabilitiesRejectsOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientCapabilities": "not-an-object"
+                        """;
+
+        assertToolCallInvalidParams(meta);
+    }
+
+    /**
+     * Unprefixed capabilities keys must not satisfy the requirement for the prefixed clientCapabilities
+     */
+    @Test
+    public void testMcpRequestWithOnlyUnprefixedClientCapabilitiesRejectsOnBeta() throws Exception {
+        String meta = """
+                        "clientCapabilities": {}
+                        """;
+
+        assertToolCallInvalidParams(meta);
+    }
+
+    @Test
+    public void testMcpRequestReturnsProtocolVersionCapabilitiesAndClientInfoOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientInfo": {
+                          "name": "beta-test-client",
+                          "version": "2.0.0"
+                        },
+                        "io.modelcontextprotocol/clientCapabilities": {
+                          "sampling": {},
+                          "roots": { "listChanged": true }
+                        }
+                        """;
+
+        assertDescribeMcpRequestResponse(meta, "version=2026-07-28;caps=[roots, sampling];client=beta-test-client");
+    }
+
+    /**
+     * clientCapabilities is required but may be an empty object
+     */
+    @Test
+    public void testMcpRequestReturnsEmptyCapabilitiesOnBeta() throws Exception {
+        String meta = """
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertDescribeMcpRequestResponse(meta, "version=2026-07-28;caps=[];client=Unknown");
+    }
+
+    /**
+     * Unprefixed capabilities keys are application-defined metadata, they must not be treated as the client capabilities
+     */
+    @Test
+    public void testMcpRequestIgnoresUnprefixedCapabilitiesOnBeta() throws Exception {
+        String meta = """
+                        "capabilities": { "appCap": true },
+                        "clientCapabilities": { "appCap2": true },
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """;
+
+        assertDescribeMcpRequestResponse(meta, "version=2026-07-28;caps=[];client=Unknown");
+    }
+
+    private void assertDescribeClientTitleResponse(String metaEntries, String expectedText) throws Exception {
+        assertToolCallResponse("describeClientTitle", metaEntries, expectedText);
+    }
+
+    private void assertDescribeMcpRequestResponse(String metaEntries, String expectedText) throws Exception {
+        assertToolCallResponse("describeMcpRequest", metaEntries, expectedText);
+    }
+
+    /**
+     * Calls a tool using protocol version 2026-07-28 with the given _meta entries and asserts that the request is
+     * rejected with an invalid params JSON-RPC error and HTTP status 400, as the _meta is not valid for the
+     * protocol version.
+     *
+     * @param metaEntries the entries to put inside the "_meta" object, in addition to the protocol version
+     */
+    private void assertToolCallInvalidParams(String metaEntries) throws Exception {
+        String request = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "describeClientTitle",
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              %s
+                            }
+                          }
+                        }
+                        """.formatted(metaEntries);
+
+        JsonRpcResponse response = client.callMCPRaw(request)
+                                         .protocolVersion("2026-07-28")
+                                         .expectedStatus(400)
+                                         .run(JsonRpcResponse.class);
+
+        assertThat(response, jsonRpcResponse().withErrorCode(-32602));
+    }
+
+    /**
+     * Calls a tool using protocol version 2026-07-28 and asserts that it returns the expected text
+     *
+     * @param toolName the tool to call
+     * @param metaEntries the entries to put inside the "_meta" object
+     * @param expectedText the text expected in the tool response
+     */
+    private void assertToolCallResponse(String toolName, String metaEntries, String expectedText) throws Exception {
+        String request = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "%s",
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              %s
+                            }
+                          }
+                        }
+                        """.formatted(toolName, metaEntries);
+
+        ToolResponse response = client.callMCPRaw(request)
+                                      .protocolVersion("2026-07-28")
+                                      .run(ToolResponse.class);
+
+        assertThat(response, toolResponse().withTextContent(expectedText));
+    }
+
 }
