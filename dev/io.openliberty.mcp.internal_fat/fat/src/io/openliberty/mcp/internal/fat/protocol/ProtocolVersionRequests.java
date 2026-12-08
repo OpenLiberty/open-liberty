@@ -383,6 +383,10 @@ public final class ProtocolVersionRequests {
         if (V_2026_07_28.equals(protocolVersion) && body.contains("\"method\": \"tools/call\"")) {
             request = request.requestProp(MCP_NAME, "echo");
         }
+        // From 2026-07-28 a tools/call request must carry the tool name in the Mcp-Name header
+        if (V_2026_07_28.equals(protocolVersion) && body.contains("\"method\": \"tools/call\"")) {
+            request = request.requestProp(MCP_NAME, "echo");
+        }
         if (sessionId != null) {
             request = request.requestProp(MCP_SESSION_ID, sessionId);
         }
