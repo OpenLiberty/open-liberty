@@ -10,7 +10,8 @@
 package io.openliberty.mcp.internal.fat.utils;
 
 /**
- * The standard JSON-RPC 2.0 error codes, for use with {@link JsonRpcResponseMatcher#withErrorCode(int)}.
+ * The JSON-RPC 2.0 error codes, and the error codes the MCP specification defines, for use with
+ * {@link JsonRpcResponseMatcher#withErrorCode(int)}.
  */
 public final class JsonRpcErrorCode {
 
@@ -24,6 +25,13 @@ public final class JsonRpcErrorCode {
     public static final int INVALID_PARAMS = -32602;
     /** An internal JSON-RPC error occurred in the server. */
     public static final int INTERNAL_ERROR = -32603;
+
+    /**
+     * The HTTP headers do not match the corresponding values in the request body, or required headers are
+     * missing or malformed. Defined by the MCP specification (2026-07-28), Streamable HTTP transport,
+     * Server Validation.
+     */
+    public static final int HEADER_MISMATCH = -32020;
 
     private JsonRpcErrorCode() {}
 }

@@ -21,6 +21,7 @@ import static io.openliberty.mcp.internal.RequestMethod.SERVER_DISCOVER;
 import static io.openliberty.mcp.internal.RequestMethod.TOOLS_CALL;
 import static io.openliberty.mcp.internal.RequestMethod.TOOLS_LIST;
 import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.PARSE_ERROR;
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_NAME_HEADER;
 import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_PROTOCOL_VERSION_HEADER;
 import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_SESSION_ID_HEADER;
 import static io.openliberty.mcp.internal.test.exception.ExceptionAssertions.assertThrows;
@@ -125,6 +126,10 @@ public class McpOperationRequestParserTest {
         var request = new MockHttpServletRequest(json);
         request.addHeader(ACCEPT, ACCEPT_VALUE);
         request.addHeader(MCP_PROTOCOL_VERSION_HEADER, version.getVersion());
+        if (version == V_2026_07_28) {
+            // A tools/call request must carry the tool name from 2026-07-28. The requests in these tests call "echo"
+            request.addHeader(MCP_NAME_HEADER, "echo");
+        }
         return request;
     }
 
@@ -1028,6 +1033,7 @@ public class McpOperationRequestParserTest {
                             "id": "5",
                             "method": "%s",
                             "params": {
+                                "name": "echo",
                                 "_meta": {
                                     "io.modelcontextprotocol/protocolVersion": "%s",
                                     "io.modelcontextprotocol/clientCapabilities": {}
@@ -1044,6 +1050,9 @@ public class McpOperationRequestParserTest {
         var req = new MockHttpServletRequest(json);
         req.addHeader(ACCEPT, ACCEPT_VALUE);
         req.addHeader(MCP_PROTOCOL_VERSION_HEADER, protocolVersion);
+        if (V_2026_07_28.getVersion().equals(protocolVersion)) {
+            req.addHeader(MCP_NAME_HEADER, "echo");
+        }
         return req;
     }
 

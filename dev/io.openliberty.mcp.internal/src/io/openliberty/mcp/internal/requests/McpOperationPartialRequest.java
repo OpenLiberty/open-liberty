@@ -29,6 +29,7 @@ import io.openliberty.mcp.internal.sessions.McpSessionId;
  * @param parseException the exception to throw when the request is fully parsed if the body could not be parsed, otherwise {@code null}
  * @param id the request id, or {@code null} if it is missing or invalid
  * @param method the request method, or {@code null} if it could not be parsed from the request
+ * @param mcpNameHeader the raw value of the Mcp-Name header, or {@code null} if the header was not present in the request
  */
 @Trivial
 public record McpOperationPartialRequest(String acceptHeader,
@@ -38,6 +39,7 @@ public record McpOperationPartialRequest(String acceptHeader,
                                          JsonRpcRequestTO requestTo,
                                          RuntimeException parseException,
                                          RequestId id,
-                                         RequestMethod method) {
+                                         RequestMethod method,
+                                         String mcpNameHeader) {
 
 }

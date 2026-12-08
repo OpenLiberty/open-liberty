@@ -21,6 +21,7 @@ import io.openliberty.mcp.internal.fat.isolation.MultiAppIsolationTest;
 import io.openliberty.mcp.internal.fat.lifecycle.tests.BeanLifecycleTest;
 import io.openliberty.mcp.internal.fat.lifecycle.tests.LifecycleTest;
 import io.openliberty.mcp.internal.fat.protocol.HttpTest;
+import io.openliberty.mcp.internal.fat.protocol.McpNameHeaderValidationBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionConfigNonBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionHeaderValidationBetaTest;
@@ -94,6 +95,7 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
                 MultiAppIsolationTest.class,
                 MultiModuleToolTestToolManager.class,
                 NonRequiredArgsToolsTest.class,
+                McpNameHeaderValidationBetaTest.class,
                 ProtocolVersionBetaTest.class,
                 ProtocolVersionConfigNonBetaTest.class,
                 ProtocolVersionHeaderValidationBetaTest.class,

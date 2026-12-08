@@ -56,6 +56,7 @@ public class HeaderProtocolVersionValidationTest {
                                                   requestTo,
                                                   null,
                                                   null,
+                                                  null,
                                                   null);
         }
     }
