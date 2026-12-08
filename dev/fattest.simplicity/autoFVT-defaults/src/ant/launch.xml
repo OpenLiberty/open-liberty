@@ -981,12 +981,13 @@
 		<pathconvert property="project.under.test.source.path" refid="project.under.test.source" setonempty="false" />
 		<available file="${project.under.test.source.path}" type="dir" property="is.project.under.test.source.available" />
 
-		<condition property="generateFatJaCoCoReport.run">
+		<!-- TE Dec 26: Disabled until libraries updated-->
+		<!-- <condition property="generateFatJaCoCoReport.run">
 			<and>
 				<isset property="is.exec.data.file.avialable" />
 				<isset property="is.project.under.test.bundles.available" />
 			</and>
-		</condition>
+		</condition>-->
 
 		<echo>Debug Data:</echo>
 		<echo>libertyInstallPath: ${libertyInstallPath}</echo>
