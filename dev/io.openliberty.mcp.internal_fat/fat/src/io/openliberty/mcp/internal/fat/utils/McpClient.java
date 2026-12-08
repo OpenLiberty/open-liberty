@@ -11,6 +11,7 @@ package io.openliberty.mcp.internal.fat.utils;
 
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_METHOD;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_NAME;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
@@ -829,6 +830,8 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         private boolean omitProtocolVersion = false;
         private String mcpMethodOverride;
         private boolean omitMcpMethod = false;
+        private String mcpNameOverride;
+        private boolean omitMcpName = false;
         private String basicAuthUsername;
         private String basicAuthPassword;
 
@@ -899,6 +902,22 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         }
 
         /**
+         * Override the {@code Mcp-Name} header for this single call only.
+         */
+        public RawCall mcpNameHeader(String mcpNameHeader) {
+            this.mcpNameOverride = mcpNameHeader;
+            return this;
+        }
+
+        /**
+         * Omits the {@code Mcp-Name} header for this single call.
+         */
+        public RawCall noMcpNameHeader() {
+            this.omitMcpName = true;
+            return this;
+        }
+
+        /**
          * Override the Basic Auth credentials for this single call only.
          * Use when the call must be made on an existing session but with different credentials,
          * e.g. testing that a cross-user request is rejected.
@@ -960,6 +979,11 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                 }
             }
 
+            String mcpNameHeader = resolveMcpName();
+            if (mcpNameHeader != null) {
+                builder.header(MCP_NAME, mcpNameHeader);
+            }
+
             // sessionIdOverride takes precedence over the client's session ID
             if (sessionIdOverride != null) {
                 builder.header(MCP_SESSION_ID, sessionIdOverride);
@@ -996,6 +1020,46 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                version,
                                                response.headers());
         }
+
+        /**
+         * Works out the value of the {@code Mcp-Name} header, or {@code null} if the header is not to be sent.
+         */
+        private String resolveMcpName() {
+            if (omitMcpName) {
+                return null;
+            }
+            if (mcpNameOverride != null) {
+                return mcpNameOverride;
+            }
+            if (!"2026-07-28".equals(protocolVersionOverride)) {
+                return null;
+            }
+            try {
+                JSONObject body = new JSONObject(jsonRequestBody);
+                JSONObject params = body.optJSONObject("params");
+                if (!"tools/call".equals(body.optString("method")) || params == null || !(params.opt("name") instanceof String name)) {
+                    return null;
+                }
+                return encodeHeaderValue(name);
+            } catch (JSONException e) {
+                // malformed body: there is no name to mirror
+                return null;
+            }
+        }
+    }
+
+    /**
+     * Encodes a value for an {@code Mcp-Name} header as a conforming client does: as-is if it is plain
+     * ASCII which is safe in a header, otherwise as {@code =?base64?<Base64 of the UTF-8 value>?=}.
+     */
+    private static String encodeHeaderValue(String value) {
+        boolean safe = !value.isEmpty() && value.charAt(0) > ' ' && value.charAt(value.length() - 1) > ' '
+                       && value.chars().allMatch(ch -> ch == ' ' || (ch >= 0x21 && ch <= 0x7E));
+        boolean looksEncoded = value.startsWith("=?base64?") && value.endsWith("?=");
+        if (safe && !looksEncoded) {
+            return value;
+        }
+        return "=?base64?" + Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) + "?=";
     }
 
     // -------------------------------------------------------------------------

@@ -14,30 +14,27 @@ import com.ibm.websphere.ras.annotation.Trivial;
 import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.requests.parsing.JsonRpcRequestTO;
-import io.openliberty.mcp.internal.sessions.McpSessionId;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * A partially parsed and unvalidated MCP request
  * <p>
- * All fields may be {@code null}
+ * All fields other than {@code httpRequest} may be {@code null}. Headers are not copied into individual fields, they
+ * are read from {@code httpRequest} by whichever parser needs them.
  *
- * @param acceptHeader the value of the Accept header
- * @param protocolVersionHeader the raw value of the MCP-Protocol-Version header, or {@code null} if the header was not present in the request
+ * @param httpRequest the HTTP request, which provides access to every header
  * @param protocolVersion the protocol version from the MCP-Protocol-Version header, or {@code null} if it is not supported
- * @param sessionId the value of the Mcp-Session-Id header
- * @param mcpMethodHeader the value of the Mcp-Method header
  * @param requestTo the parsed JSON-RPC request, or {@code null} if the body could not be parsed
  * @param parseException the exception to throw when the request is fully parsed if the body could not be parsed, otherwise {@code null}
  * @param id the request id, or {@code null} if it is missing or invalid
  * @param method the request method, or {@code null} if it could not be parsed from the request
  */
 @Trivial
-public record McpOperationPartialRequest(String acceptHeader,
-                                         String protocolVersionHeader,
+public record McpOperationPartialRequest(HttpServletRequest httpRequest,
                                          McpProtocolVersion protocolVersion,
-                                         McpSessionId sessionId,
-                                         String mcpMethodHeader,
                                          JsonRpcRequestTO requestTo,
                                          RuntimeException parseException,
                                          RequestId id,
-                                         RequestMethod method) {}
+                                         RequestMethod method) {
+
+}

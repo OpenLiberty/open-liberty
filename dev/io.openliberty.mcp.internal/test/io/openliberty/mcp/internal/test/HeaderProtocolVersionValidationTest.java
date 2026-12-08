@@ -26,6 +26,7 @@ import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
 import io.openliberty.mcp.internal.requests.McpOperationPartialRequest;
 import io.openliberty.mcp.internal.requests.parsing.JsonRpcRequestTO;
+import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
@@ -49,11 +50,8 @@ public class HeaderProtocolVersionValidationTest {
                                                               body.getJsonObject("params"));
 
             return new McpOperationPartialRequest(
-                                                  null,
-                                                  McpProtocolVersion.V_2026_07_28.getVersion(),
+                                                  new MockHttpServletRequest(json),
                                                   McpProtocolVersion.V_2026_07_28,
-                                                  null,
-                                                  null,
                                                   requestTo,
                                                   null,
                                                   null,

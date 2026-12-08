@@ -64,6 +64,7 @@ public class McpOperationRequestParser {
     public static final String MCP_PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version";
     public static final String MCP_SESSION_ID_HEADER = "Mcp-Session-Id";
     public static final String MCP_METHOD_HEADER = "Mcp-Method";
+    public static final String MCP_NAME_HEADER = "Mcp-Name";
     private static final List<String> REQUIRED_MCP_MIME_TYPES = List.of("text/event-stream", "application/json");
     private static final String ACCEPT_HEADER = "Accept";
     private static final String META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
@@ -98,18 +99,12 @@ public class McpOperationRequestParser {
      */
     @FFDCIgnore({ NoSuchElementException.class, RuntimeException.class })
     public McpOperationPartialRequest preParse(HttpServletRequest req) throws IOException {
-        String protocolVersionHeader = req.getHeader(MCP_PROTOCOL_VERSION_HEADER);
         McpProtocolVersion protocolVersion;
         try {
-            protocolVersion = readProtocolVersionHeader(protocolVersionHeader);
+            protocolVersion = readProtocolVersionHeader(req.getHeader(MCP_PROTOCOL_VERSION_HEADER));
         } catch (NoSuchElementException e) {
             protocolVersion = null;
         }
-
-        String acceptHeader = req.getHeader(ACCEPT_HEADER);
-        String sessionIdHeader = req.getHeader(MCP_SESSION_ID_HEADER);
-        McpSessionId sessionId = sessionIdHeader == null ? null : new McpSessionId(sessionIdHeader);
-        String mcpMethodHeader = req.getHeader(MCP_METHOD_HEADER);
 
         JsonRpcRequestTO jsonRpcRequest;
         RequestId requestId;
@@ -133,7 +128,7 @@ public class McpOperationRequestParser {
             method = null;
         }
 
-        return new McpOperationPartialRequest(acceptHeader, protocolVersionHeader, protocolVersion, sessionId, mcpMethodHeader, jsonRpcRequest, parseException, requestId, method);
+        return new McpOperationPartialRequest(req, protocolVersion, jsonRpcRequest, parseException, requestId, method);
     }
 
     /**
@@ -262,11 +257,14 @@ public class McpOperationRequestParser {
      * Parse and validate the incoming request
      */
     public McpOperationRequest parse(McpOperationPartialRequest partialReq) throws IOException {
-        if (!isValidAcceptHeader(partialReq.acceptHeader())) {
+        HttpServletRequest httpRequest = partialReq.httpRequest();
+        String protocolVersionHeader = httpRequest.getHeader(MCP_PROTOCOL_VERSION_HEADER);
+
+        if (!isValidAcceptHeader(httpRequest.getHeader(ACCEPT_HEADER))) {
             throw new HttpResponseException(HttpServletResponse.SC_NOT_ACCEPTABLE);
         }
 
-        if (partialReq.protocolVersionHeader() != null) {
+        if (protocolVersionHeader != null) {
             validateProtocolVersion(partialReq);
         }
 
@@ -276,7 +274,7 @@ public class McpOperationRequestParser {
 
         // If there's no header, it could be a pre-init request, so defer checking the protocol version until
         // we know which method is being called.
-        if (partialReq.protocolVersionHeader() == null) {
+        if (protocolVersionHeader == null) {
             if (partialReq.method() == null || !partialReq.method().isPreInit()) {
                 validateProtocolVersion(partialReq);
             }
@@ -290,7 +288,7 @@ public class McpOperationRequestParser {
         if (partialReq.protocolVersion() != null) {
             HeaderValidation.validateProtocolVersionMatchesBody(partialReq.protocolVersion(), partialReq);
         }
-        HeaderValidation.validateMethodMatchesBody(partialReq.protocolVersion(), partialReq);
+        HeaderValidation.validateHeader(partialReq.protocolVersion(), httpRequest, MCP_METHOD_HEADER, requestTO.method(), "header.mismatch.method");
 
         // An invalid session id is reported first (HTTP 404). Then the method is checked, so an unknown method,
         // or one removed in this protocol version, is reported as method not found even when the session id is
@@ -306,7 +304,7 @@ public class McpOperationRequestParser {
         ImplementationInfo clientInfo = parseClientInfo(partialReq, session, args);
         Map<String, Object> clientCapabilities = parseClientCapabilities(partialReq, session, args);
 
-        return new McpOperationRequest(method, partialReq.protocolVersion(), partialReq.id(), session, args, clientInfo, clientCapabilities);
+        return new McpOperationRequest(httpRequest, method, partialReq.protocolVersion(), partialReq.id(), session, args, clientInfo, clientCapabilities);
     }
 
     private ImplementationInfo parseClientInfo(McpOperationPartialRequest partialReq, McpSession session, JsonObject args) {
@@ -422,7 +420,8 @@ public class McpOperationRequestParser {
             data.put("supported", config.acceptedProtocolVersions().stream()
                                         .map(McpProtocolVersion::getVersion)
                                         .toList());
-            String requested = partialReq.protocolVersionHeader() != null ? partialReq.protocolVersionHeader() : McpProtocolVersion.V_2025_03_26.getVersion();
+            String protocolVersionHeader = partialReq.httpRequest().getHeader(MCP_PROTOCOL_VERSION_HEADER);
+            String requested = protocolVersionHeader != null ? protocolVersionHeader : McpProtocolVersion.V_2025_03_26.getVersion();
             data.put("requested", requested);
             return new HttpAwareJSONRPCException(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION, data, HttpServletResponse.SC_BAD_REQUEST);
         } else {
@@ -448,7 +447,8 @@ public class McpOperationRequestParser {
     private McpSession parseSession(McpOperationPartialRequest partialReq) {
         McpSession session;
 
-        final McpSessionId sessionId = partialReq.sessionId();
+        String sessionIdHeader = partialReq.httpRequest().getHeader(MCP_SESSION_ID_HEADER);
+        final McpSessionId sessionId = sessionIdHeader == null ? null : new McpSessionId(sessionIdHeader);
         if (sessionId != null) {
             session = sessionStore.getSession(sessionId);
             if (session == null) {

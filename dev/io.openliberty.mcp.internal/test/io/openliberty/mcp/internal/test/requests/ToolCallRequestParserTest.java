@@ -10,10 +10,15 @@
 package io.openliberty.mcp.internal.test.requests;
 
 import static io.openliberty.mcp.internal.McpProtocolVersion.V_2025_11_25;
+import static io.openliberty.mcp.internal.McpProtocolVersion.V_2026_07_28;
+import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.HEADER_MISMATCH;
 import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.INVALID_PARAMS;
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_METHOD_HEADER;
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_NAME_HEADER;
 import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_PROTOCOL_VERSION_HEADER;
 import static io.openliberty.mcp.internal.test.exception.ExceptionAssertions.assertThrows;
 import static io.openliberty.mcp.internal.test.exception.ExceptionAssertions.exception;
+import static jakarta.servlet.http.HttpServletResponse.SC_BAD_REQUEST;
 import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.hamcrest.Matchers.contains;
@@ -26,17 +31,21 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mcpjava.server.tools.Tool;
 import org.mcpjava.server.tools.ToolArg;
 
 import io.openliberty.mcp.internal.ConverterRegistry;
+import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.McpRequestTracker;
 import io.openliberty.mcp.internal.McpTransport;
 import io.openliberty.mcp.internal.ToolMetadata;
@@ -48,6 +57,7 @@ import io.openliberty.mcp.internal.requests.McpOperationRequest;
 import io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser;
 import io.openliberty.mcp.internal.schemas.SchemaRegistry;
 import io.openliberty.mcp.internal.sessions.McpSessionStore;
+import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 import io.openliberty.mcp.internal.testutils.MockHttpServletResponse;
 import io.openliberty.mcp.internal.testutils.MockMcpConfig;
@@ -66,6 +76,9 @@ public class ToolCallRequestParserTest {
     private static final String ACCEPT_VALUE = "application/json,text/event-stream";
     private static final long TRANSPORT_TIMEOUT_MS = 30000;
     private static final Jsonb jsonb = TestUtils.createJsonb();
+
+    @Rule
+    public BetaPropertyRule betaProperty = new BetaPropertyRule();
 
     private McpOperationRequestParser requestParser;
     private ToolCallRequestParser toolCallParser;
@@ -280,6 +293,138 @@ public class ToolCallRequestParserTest {
                      exception().ofType(JSONRPCException.class)
                                 .and(hasProperty("errorCode", equalTo(INVALID_PARAMS)))
                                 .and(hasProperty("data", contains("Method notATool not found"))));
+    }
+
+    // ---------------
+    // Mcp-Name header tests
+    // ---------------
+
+    private static final String TOOL_CALL_ECHO_BODY = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": 2,
+                      "method": "tools/call",
+                      "params": {
+                        "name": "%s",
+                        "arguments": {
+                          "input": "Hello"
+                        }%s
+                      }
+                    }
+                    """;
+
+    private static final String META_2026_07_28 = """
+                    ,
+                    "_meta": {
+                      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                      "io.modelcontextprotocol/clientCapabilities": {}
+                    }""";
+
+    /**
+     * Builds a tools/call request for the given version, with the Mcp-Method header a conforming client sends and an
+     * Mcp-Name header which the test chooses.
+     *
+     * @param toolName the tool name in the body
+     * @param version the protocol version
+     * @param mcpName the value of the Mcp-Name header, or {@code null} to send no header
+     */
+    private MockHttpServletRequest toolCallRequest(String toolName, McpProtocolVersion version, String mcpName) {
+        if (version == V_2026_07_28) {
+            betaProperty.set(true);
+        }
+        String meta = version == V_2026_07_28 ? META_2026_07_28 : "";
+        MockHttpServletRequest req = new MockHttpServletRequest(TOOL_CALL_ECHO_BODY.formatted(toolName, meta));
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, version.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        if (mcpName != null) {
+            req.addHeader(MCP_NAME_HEADER, mcpName);
+        }
+        return req;
+    }
+
+    private void assertParsed(MockHttpServletRequest req, ToolMetadata expectedTool) {
+        var opRequest = parseRequest(req);
+        var partial = toolCallParser.preParse(opRequest);
+        assertEquals("tool", expectedTool, toolCallParser.parse(opRequest, partial, null).tool());
+    }
+
+    private void assertHeaderMismatch(MockHttpServletRequest req) {
+        var opRequest = parseRequest(req);
+        var partial = toolCallParser.preParse(opRequest);
+        assertThrows(() -> toolCallParser.parse(opRequest, partial, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(HEADER_MISMATCH)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+    }
+
+    private static String base64Sentinel(String value) {
+        return "=?base64?" + Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) + "?=";
+    }
+
+    @Test
+    public void testMcpNameMatchingBodyAcceptedFor20260728() {
+        var echoTool = addTool("echo");
+        assertParsed(toolCallRequest("echo", V_2026_07_28, "echo"), echoTool);
+    }
+
+    @Test
+    public void testMcpNameBase64EncodedMatchingBodyAcceptedFor20260728() {
+        var echoTool = addTool("echo");
+        assertParsed(toolCallRequest("echo", V_2026_07_28, base64Sentinel("echo")), echoTool);
+    }
+
+    @Test
+    public void testMissingMcpNameRejectedFor20260728() {
+        addTool("echo");
+        assertHeaderMismatch(toolCallRequest("echo", V_2026_07_28, null));
+    }
+
+    @Test
+    public void testMismatchedMcpNameRejectedFor20260728() {
+        addTool("echo");
+        assertHeaderMismatch(toolCallRequest("echo", V_2026_07_28, "other"));
+    }
+
+    /**
+     * The header is checked before the tool is looked up, so a call to a tool which does not exist with a header which
+     * does not match is reported as a header mismatch, not as an unknown tool.
+     */
+    @Test
+    public void testMcpNameCheckedBeforeToolLookup() {
+        assertHeaderMismatch(toolCallRequest("notATool", V_2026_07_28, "other"));
+    }
+
+    /** A header which matches a tool which does not exist passes the header check, then fails the tool lookup */
+    @Test
+    public void testMatchingMcpNameForUnknownToolReportsToolNotFound() {
+        var req = toolCallRequest("notATool", V_2026_07_28, "notATool");
+        var opRequest = parseRequest(req);
+        var partial = toolCallParser.preParse(opRequest);
+        assertThrows(() -> toolCallParser.parse(opRequest, partial, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(INVALID_PARAMS)))
+                                .and(hasProperty("data", contains("Method notATool not found"))));
+    }
+
+    /** Mcp-Name is not required for versions before 2026-07-28 */
+    @Test
+    public void testMissingMcpNameAcceptedForEarlierVersions() {
+        var echoTool = addTool("echo");
+        assertParsed(toolCallRequest("echo", V_2025_11_25, null), echoTool);
+    }
+
+    /** Mcp-Name is validated if it is present, even for versions before 2026-07-28 */
+    @Test
+    public void testMatchingMcpNameAcceptedForEarlierVersions() {
+        var echoTool = addTool("echo");
+        assertParsed(toolCallRequest("echo", V_2025_11_25, "echo"), echoTool);
+    }
+
+    @Test
+    public void testMismatchedMcpNameRejectedForEarlierVersions() {
+        addTool("echo");
+        assertHeaderMismatch(toolCallRequest("echo", V_2025_11_25, "other"));
     }
 
     @Test
