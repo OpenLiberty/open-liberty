@@ -9,10 +9,12 @@
  *******************************************************************************/
 package io.openliberty.netty.internal.impl;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -59,6 +61,7 @@ import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoop;
 import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.group.ChannelGroup;
 import io.netty.util.concurrent.GlobalEventExecutor;
 import io.openliberty.channel.config.ChannelFrameworkConfig;
 import io.openliberty.netty.internal.BootstrapExtended;
@@ -530,6 +533,224 @@ public class NettyFrameworkImplTest {
             }
             Assert.assertTrue(stoppingExecutor.awaitTermination(10, TimeUnit.SECONDS));
             Assert.assertTrue(scheduler.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
+    /**
+     * Starts an inbound endpoint on an ephemeral loopback port. Every accepted connection is added to the
+     * endpoint's channel group by the base initializer, and a recording handler counts the connections that
+     * become active and the quiesce events that reach them.
+     */
+    private Channel startRecordingEndpointHelper(CountDownLatch accepted, CountDownLatch quiesced) throws Exception {
+        ServerBootstrapExtended bootstrap = framework.createTCPBootstrapInbound(options);
+        bootstrap.childHandler(new ChannelInitializer<Channel>() {
+            @Override
+            protected void initChannel(Channel channel) {
+                channel.pipeline().addLast(bootstrap.getBaseInitializer());
+                channel.pipeline().addLast(new ChannelInboundHandlerAdapter() {
+                    @Override
+                    public void channelActive(ChannelHandlerContext ctx) throws Exception {
+                        accepted.countDown();
+                        super.channelActive(ctx);
+                    }
+
+                    @Override
+                    public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
+                        if (event == QuiesceHandler.QUIESCE_EVENT) {
+                            quiesced.countDown();
+                        }
+                        super.userEventTriggered(ctx, event);
+                    }
+                });
+            }
+        });
+        framework.setServerStarted(null);
+        CompletableFuture<Channel> listening = new CompletableFuture<Channel>();
+        framework.startInbound(bootstrap, "127.0.0.1", 0, future -> {
+            if (future.isSuccess()) {
+                listening.complete(future.channel());
+            } else {
+                listening.completeExceptionally(future.cause());
+            }
+        });
+        return listening.get(10, TimeUnit.SECONDS);
+    }
+
+    /** Gives the framework the quiesce timeout the channel framework configuration would supply. */
+    private void setQuiesceTimeout(long timeoutMs) {
+        Mockery context = new Mockery();
+        ChannelFrameworkConfig channelConfig = context.mock(ChannelFrameworkConfig.class);
+        context.checking(new Expectations() {{
+            allowing(channelConfig).getDefaultChainQuiesceTimeout(); will(returnValue(timeoutMs));
+        }});
+        framework.setChannelFWConfig(channelConfig);
+    }
+
+    /**
+     * A closed child is removed from its group by a close listener that can run just after await() returns,
+     * so poll briefly instead of asserting straight away.
+     */
+    private void assertGroupEmpty(ChannelGroup group) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!group.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        Assert.assertTrue("The closed connection was not removed from the group", group.isEmpty());
+    }
+
+    /** The server must have closed the connection: the read sees end of stream or a reset, not a timeout. */
+    private void assertClosedByServer(Socket client) throws IOException {
+        try {
+            client.getInputStream().read();
+        } catch (SocketTimeoutException e) {
+            Assert.fail("The connection is still open, but the server should have closed it");
+        } catch (IOException e) {
+            // reset by the server: closed
+        }
+    }
+
+    /**
+     * Stopping an endpoint while the server keeps running (an endpoint pause, or a configuration update)
+     * must not reset a connection that is in the middle of a request. The endpoint stops accepting new
+     * connections, but the accepted connection is told to quiesce and is left open so the request can
+     * finish. The connection is only closed by the protocol layer, or by the quiesce timeout.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testStopEndpointDrainsOpenConnection() throws Exception {
+        setQuiesceTimeout(60000L);
+        ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1);
+        framework.setScheduledExecutorService(scheduler);
+        CountDownLatch accepted = new CountDownLatch(1);
+        CountDownLatch quiesced = new CountDownLatch(1);
+        try (Socket client = new Socket()) {
+            Channel endpoint = startRecordingEndpointHelper(accepted, quiesced);
+            client.connect((InetSocketAddress) endpoint.localAddress(), 10000);
+            Assert.assertTrue("The connection was not accepted", accepted.await(10, TimeUnit.SECONDS));
+            ChannelGroup group = framework.getActiveChannelsMap().get(endpoint);
+            Assert.assertEquals(1, group.size());
+            Channel child = group.iterator().next();
+
+            framework.stop(endpoint, 10000);
+
+            Assert.assertFalse("The endpoint must stop accepting connections", endpoint.isActive());
+            Assert.assertFalse("The stopped endpoint must be removed", framework.getActiveChannels().contains(endpoint));
+            Assert.assertTrue("The open connection was not told to quiesce", quiesced.await(10, TimeUnit.SECONDS));
+
+            // The request is still running: the connection must be left open, not reset.
+            Thread.sleep(500);
+            Assert.assertTrue("The in-flight connection was closed", child.isActive());
+            Assert.assertEquals(1, group.size());
+            client.setSoTimeout(300);
+            try {
+                int b = client.getInputStream().read();
+                Assert.fail("The connection should be open and idle, but read returned " + b);
+            } catch (SocketTimeoutException expected) {
+                // still open
+            }
+
+            // The protocol layer closes the connection once the response is written.
+            child.close().await(10, TimeUnit.SECONDS);
+            Assert.assertFalse(child.isActive());
+            assertGroupEmpty(group);
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
+
+    /**
+     * A connection that never finishes must not keep the stopped endpoint's connections open forever. Once the
+     * quiesce timeout expires the remaining connections are closed.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testStopEndpointClosesConnectionAfterQuiesceTimeout() throws Exception {
+        setQuiesceTimeout(1000L);
+        ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1);
+        framework.setScheduledExecutorService(scheduler);
+        CountDownLatch accepted = new CountDownLatch(1);
+        CountDownLatch quiesced = new CountDownLatch(1);
+        try (Socket client = new Socket()) {
+            Channel endpoint = startRecordingEndpointHelper(accepted, quiesced);
+            client.connect((InetSocketAddress) endpoint.localAddress(), 10000);
+            Assert.assertTrue("The connection was not accepted", accepted.await(10, TimeUnit.SECONDS));
+            ChannelGroup group = framework.getActiveChannelsMap().get(endpoint);
+            Channel child = group.iterator().next();
+
+            framework.stop(endpoint, 10000);
+
+            Assert.assertTrue("The open connection was not told to quiesce", quiesced.await(10, TimeUnit.SECONDS));
+            Assert.assertTrue("The connection was not closed after the quiesce timeout",
+                              child.closeFuture().await(15, TimeUnit.SECONDS));
+            assertGroupEmpty(group);
+            client.setSoTimeout(5000);
+            assertClosedByServer(client);
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
+
+    /**
+     * With no quiesce timeout configured there is nothing to wait for, so stopping the endpoint closes its
+     * connections immediately and does not send a quiesce event.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testStopEndpointWithoutQuiesceTimeoutClosesConnectionImmediately() throws Exception {
+        setQuiesceTimeout(0L);
+        ScheduledThreadPoolExecutor scheduler = new ScheduledThreadPoolExecutor(1);
+        framework.setScheduledExecutorService(scheduler);
+        CountDownLatch accepted = new CountDownLatch(1);
+        CountDownLatch quiesced = new CountDownLatch(1);
+        try (Socket client = new Socket()) {
+            Channel endpoint = startRecordingEndpointHelper(accepted, quiesced);
+            client.connect((InetSocketAddress) endpoint.localAddress(), 10000);
+            Assert.assertTrue("The connection was not accepted", accepted.await(10, TimeUnit.SECONDS));
+            ChannelGroup group = framework.getActiveChannelsMap().get(endpoint);
+            Channel child = group.iterator().next();
+
+            framework.stop(endpoint, 10000);
+
+            Assert.assertTrue("The connection should be closed straight away",
+                              child.closeFuture().await(10, TimeUnit.SECONDS));
+            Assert.assertEquals("No quiesce event is expected when there is no quiesce timeout", 1, quiesced.getCount());
+            assertGroupEmpty(group);
+            client.setSoTimeout(5000);
+            assertClosedByServer(client);
+        } finally {
+            scheduler.shutdownNow();
+        }
+    }
+
+    /**
+     * Without a scheduler there is nothing to enforce the quiesce timeout with, so draining must not leave
+     * connections open indefinitely: the connections are closed immediately, even though a quiesce timeout is
+     * configured.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testStopEndpointWithoutSchedulerClosesConnectionImmediately() throws Exception {
+        setQuiesceTimeout(60000L);
+        CountDownLatch accepted = new CountDownLatch(1);
+        CountDownLatch quiesced = new CountDownLatch(1);
+        try (Socket client = new Socket()) {
+            Channel endpoint = startRecordingEndpointHelper(accepted, quiesced);
+            client.connect((InetSocketAddress) endpoint.localAddress(), 10000);
+            Assert.assertTrue("The connection was not accepted", accepted.await(10, TimeUnit.SECONDS));
+            ChannelGroup group = framework.getActiveChannelsMap().get(endpoint);
+            Channel child = group.iterator().next();
+
+            framework.stop(endpoint, 10000);
+
+            Assert.assertTrue("The connection should be closed straight away without a scheduler",
+                              child.closeFuture().await(10, TimeUnit.SECONDS));
+            assertGroupEmpty(group);
+            client.setSoTimeout(5000);
+            assertClosedByServer(client);
         }
     }
 
