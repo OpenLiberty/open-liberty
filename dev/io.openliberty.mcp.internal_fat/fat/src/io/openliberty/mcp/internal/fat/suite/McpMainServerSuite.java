@@ -21,13 +21,17 @@ import io.openliberty.mcp.internal.fat.isolation.MultiAppIsolationTest;
 import io.openliberty.mcp.internal.fat.lifecycle.tests.BeanLifecycleTest;
 import io.openliberty.mcp.internal.fat.lifecycle.tests.LifecycleTest;
 import io.openliberty.mcp.internal.fat.protocol.HttpTest;
+import io.openliberty.mcp.internal.fat.protocol.McpNameHeaderValidationBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionConfigNonBetaTest;
+import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionHeaderValidationBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionSchemaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionTest;
+import io.openliberty.mcp.internal.fat.protocol.ServerDiscoverTest;
 import io.openliberty.mcp.internal.fat.statelessMode.StatefulModeTest;
 import io.openliberty.mcp.internal.fat.tool.CancellationTest;
 import io.openliberty.mcp.internal.fat.tool.DefaultValueTest;
+import io.openliberty.mcp.internal.fat.tool.EnableEndpointConfigTest;
 import io.openliberty.mcp.internal.fat.tool.EncoderTest;
 import io.openliberty.mcp.internal.fat.tool.ExceptionLoggingTest;
 import io.openliberty.mcp.internal.fat.tool.GenericToolTest;
@@ -79,6 +83,7 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
                 BeanLifecycleTest.class,
                 CancellationTest.class,
                 DefaultValueTest.class,
+                EnableEndpointConfigTest.class,
                 EncoderTest.class,
                 ExceptionLoggingTest.class,
                 GenericToolTest.class,
@@ -90,10 +95,13 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
                 MultiAppIsolationTest.class,
                 MultiModuleToolTestToolManager.class,
                 NonRequiredArgsToolsTest.class,
+                McpNameHeaderValidationBetaTest.class,
                 ProtocolVersionBetaTest.class,
                 ProtocolVersionConfigNonBetaTest.class,
+                ProtocolVersionHeaderValidationBetaTest.class,
                 ProtocolVersionTest.class,
                 ProtocolVersionSchemaTest.class,
+                ServerDiscoverTest.class,
                 StatefulModeTest.class,
                 ToolCallEventTraceTest.class,
                 ToolErrorHandlingTest.class,

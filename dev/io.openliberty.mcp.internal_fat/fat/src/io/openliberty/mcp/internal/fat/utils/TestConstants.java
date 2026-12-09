@@ -23,6 +23,7 @@ public class TestConstants {
     public static final String ACCEPT = "Accept";
     public static final String MCP_PROTOCOL_VERSION = "MCP-Protocol-Version";
     public static final String MCP_SESSION_ID = "Mcp-Session-Id";
+    public static final String MCP_NAME = "Mcp-Name";
 
     // Header values
     public static final String VALUE_ACCEPT_DEFAULT = "application/json, text/event-stream";

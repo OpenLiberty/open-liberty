@@ -10,10 +10,11 @@
 package io.openliberty.mcp.internal.fat.protocol;
 
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
+import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
-import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_APPLICATION_JSON;
+import static io.openliberty.mcp.internal.fat.utils.ToolResponseMatcher.toolResponse;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -29,7 +30,6 @@ import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.skyscreamer.jsonassert.JSONAssert;
 
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
@@ -37,7 +37,10 @@ import componenttest.topology.utils.HttpRequest;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
+import io.openliberty.mcp.internal.fat.utils.McpClient.McpDetailedAuthResponse;
+import io.openliberty.mcp.internal.fat.utils.McpRequest;
 import io.openliberty.mcp.internal.fat.utils.TestConstants;
+import io.openliberty.mcp.internal.fat.utils.ToolResponse;
 
 /**
  * Tests the protocol version handling on a normal (non-beta) runtime. This class is skipped in the
@@ -50,7 +53,7 @@ public class ProtocolVersionTest {
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
     private static final String APP_NAME = "protocolVersionTest";
 
-    private static final String[] GA_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
+    private static final String[] EARLIER_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
     private static final String[] NEAR_MISS_VERSIONS = { "2026-07-29", "2026-7-28", "not-a-version" };
 
     private static final String ECHO_REQUEST = """
@@ -66,21 +69,6 @@ public class ProtocolVersionTest {
                       }
                     }
                     """;
-
-    private static final String ECHO_RESPONSE = """
-                    {
-                      "id": 1,
-                      "jsonrpc": "2.0",
-                      "result": {
-                        "content": [
-                          {
-                            "type": "text",
-                            "text": "Hello"
-                          }
-                        ],
-                        "isError": false
-                      }
-                    }""";
 
     @Rule
     public McpClient client = McpClient.builder(serverLifecycle.getServer(), "/" + APP_NAME).build();
@@ -113,56 +101,19 @@ public class ProtocolVersionTest {
                         }
                         """;
 
-        HttpRequest httpRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
-                                                                                                       .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                                       .requestProp(MCP_SESSION_ID, client.getSessionId())
-                                                                                                       .jsonBody(request)
-                                                                                                       .method("POST")
-                                                                                                       .expectCode(200);
-        String response = httpRequest.run(String.class);
+        McpDetailedAuthResponse response = client.callMCPRaw(request).noProtocolVersion().run();
 
-        String expectedResponse = """
-                        {
-                          "id": 1,
-                          "jsonrpc": "2.0",
-                          "result": {
-                            "content": [
-                              {
-                                "type": "text",
-                                "text": "Hello"
-                              }
-                            ],
-                            "isError": false
-                          }
-                        }""";
-
-        JSONAssert.assertEquals(expectedResponse, response, true);
-
-        String contentType = httpRequest.getResponseHeader("Content-Type");
-        assertThat(contentType, containsString(VALUE_APPLICATION_JSON));
+        ToolResponse toolResponse = response.body(ToolResponse.class);
+        assertThat(toolResponse, toolResponse().withTextContent("Hello"));
     }
 
     @Test
     public void testInitializeDoesNotNeedMcpProtocolVersionHeader() throws Exception {
-        String request = """
-                        {
-                          "jsonrpc": "2.0",
-                          "id": 1,
-                          "method": "initialize",
-                         "params": {
-                            "protocolVersion": "2025-11-25",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
-                            },
-                            "rootUri": "file:/test/root"
-                          }
-                        }
-                        """;
+        McpRequest request = client.request("initialize", initializeParams());
 
         HttpRequest httpRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                        .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                                       .jsonBody(request)
+                                                                                                       .jsonBody(request.toString())
                                                                                                        .method("POST")
                                                                                                        .expectCode(200);
         String response = httpRequest.run(String.class);
@@ -185,7 +136,7 @@ public class ProtocolVersionTest {
 
         assertThat("Expected error message about invalid protocol version",
                    response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-        assertSupportedValuesAreGaOnly(response);
+        assertSupportedValuesExclude20260728(response);
     }
 
     /**
@@ -193,7 +144,7 @@ public class ProtocolVersionTest {
      * rejected and the version must not be advertised in the supported values.
      */
     @Test
-    public void testRejectsBetaProtocolVersionOnNonBeta() throws Exception {
+    public void testRejectsV20260728OnNonBeta() throws Exception {
         String response = client.callMCPRaw(ECHO_REQUEST)
                                 .protocolVersion("2026-07-28")
                                 .expectedStatus(400)
@@ -202,66 +153,40 @@ public class ProtocolVersionTest {
 
         assertThat("Expected error message about invalid protocol version",
                    response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-        assertSupportedValuesAreGaOnly(response);
+        assertSupportedValuesExclude20260728(response);
     }
 
     /**
-     * A client requesting the beta version in {@code initialize} on a non-beta server is treated like
+     * A client requesting 2026-07-28 in {@code initialize} on a non-beta server is treated like
      * any other unsupported version: the server responds with its preferred version.
      */
     @Test
-    public void testInitializeWithBetaProtocolVersionFallsBackOnNonBeta() throws Exception {
-        String request = """
-                        {
-                          "jsonrpc": "2.0",
-                          "id": 1,
-                          "method": "initialize",
-                          "params": {
-                            "protocolVersion": "2026-07-28",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
-                            }
-                          }
-                        }
-                        """;
+    public void testInitializeWithV20260728FallsBackOnNonBeta() throws Exception {
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", "2026-07-28"));
 
         String response = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                                .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                               .jsonBody(request)
+                                                                                               .jsonBody(request.toString())
                                                                                                .method("POST")
                                                                                                .expectCode(200)
                                                                                                .run(String.class);
 
         String negotiated = new JSONObject(response).getJSONObject("result").getString("protocolVersion");
-        assertEquals("Expected server to respond with its preferred GA version, not the beta version", "2025-11-25", negotiated);
+        assertEquals("Expected server to respond with its preferred version, not 2026-07-28", "2025-11-25", negotiated);
     }
 
     /**
-     * Every GA version must still be accepted as a header on a non-beta runtime, and the response must not
-     * be affected by the beta version existing in the enum.
+     * Every version earlier than 2026-07-28 must still be accepted as a header on a non-beta runtime, and the response must not
+     * be affected by 2026-07-28 existing in the enum.
      */
     @Test
-    public void testAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
-        for (String version : GA_VERSIONS) {
-            String response = client.callMCPRaw(ECHO_REQUEST)
-                                    .protocolVersion(version)
-                                    .run()
-                                    .body();
+    public void testAcceptsEachEarlierProtocolVersionHeaderOnNonBeta() throws Exception {
+        for (String version : EARLIER_VERSIONS) {
+            ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
+                                          .protocolVersion(version)
+                                          .run(ToolResponse.class);
 
-            JSONAssert.assertEquals("Unexpected response for MCP-Protocol-Version " + version, ECHO_RESPONSE, response, true);
-        }
-    }
-
-    /**
-     * Each GA version requested in {@code initialize} must be negotiated as itself on a non-beta runtime.
-     */
-    @Test
-    public void testInitializeNegotiatesEachGaProtocolVersionOnNonBeta() throws Exception {
-        for (String version : GA_VERSIONS) {
-            String response = initialize(version);
-            String negotiated = new JSONObject(response).getJSONObject("result").getString("protocolVersion");
-            assertEquals("Expected " + version + " to be negotiated as itself", version, negotiated);
+            assertThat("Unexpected response for MCP-Protocol-Version " + version, response, toolResponse().withTextContent("Hello"));
         }
     }
 
@@ -270,11 +195,18 @@ public class ProtocolVersionTest {
      * {@code MCP-Protocol-Version} header, and with no header. A repeated delete must then find no session.
      */
     @Test
-    public void testSessionDeleteAcceptsEachGaProtocolVersionHeaderOnNonBeta() throws Exception {
-        String[] headerVersions = { GA_VERSIONS[0], GA_VERSIONS[1], GA_VERSIONS[2], null };
-        for (String version : headerVersions) {
-            String sessionId = ProtocolVersionRequests.initialize(serverLifecycle.getServer(), APP_NAME, null, GA_VERSIONS[0]).sessionId();
-            assertNotNull("Expected a session to be created for the delete with header " + version, sessionId);
+    public void testSessionDeleteAcceptsEachEarlierProtocolVersionHeaderOnNonBeta() throws Exception {
+        String[] versionsToTest = { EARLIER_VERSIONS[0], EARLIER_VERSIONS[1], EARLIER_VERSIONS[2], null };
+        for (String version : versionsToTest) {
+            McpRequest request = client.request("initialize", initializeParams());
+            HttpRequest initRequest = new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
+                                                                                                           .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
+                                                                                                           .jsonBody(request.toString())
+                                                                                                           .method("POST")
+                                                                                                           .expectCode(200);
+            initRequest.run(String.class);
+            String sessionId = initRequest.getResponseHeader(MCP_SESSION_ID);
+            assertNotNull("Expected session ID for initialize", sessionId);
 
             ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 200);
             ProtocolVersionRequests.delete(serverLifecycle.getServer(), APP_NAME, version, sessionId, 404);
@@ -282,11 +214,23 @@ public class ProtocolVersionTest {
     }
 
     /**
-     * Versions which look like, but are not exactly, the beta version must be rejected the same way as any
-     * other unsupported version, with only the GA versions listed.
+     * Each version earlier than 2026-07-28 requested in {@code initialize} must be negotiated as itself on a non-beta runtime.
      */
     @Test
-    public void testRejectsNearMissesOfBetaProtocolVersionOnNonBeta() throws Exception {
+    public void testInitializeNegotiatesEachEarlierProtocolVersionOnNonBeta() throws Exception {
+        for (String version : EARLIER_VERSIONS) {
+            String response = initialize(version);
+            String negotiated = new JSONObject(response).getJSONObject("result").getString("protocolVersion");
+            assertEquals("Expected " + version + " to be negotiated as itself", version, negotiated);
+        }
+    }
+
+    /**
+     * Versions which look like, but are not exactly, 2026-07-28 must be rejected the same way as any
+     * other unsupported version, with only the earlier versions listed.
+     */
+    @Test
+    public void testRejectsNearMissesOfV20260728OnNonBeta() throws Exception {
         for (String version : NEAR_MISS_VERSIONS) {
             String response = client.callMCPRaw(ECHO_REQUEST)
                                     .protocolVersion(version)
@@ -296,50 +240,94 @@ public class ProtocolVersionTest {
 
             assertThat("Expected error message about invalid protocol version for " + version,
                        response, containsString("An unsupported MCP-Protocol-Version header was provided."));
-            assertSupportedValuesAreGaOnly(response);
+            assertSupportedValuesExclude20260728(response);
         }
     }
 
-    private String initialize(String protocolVersion) throws Exception {
+    @Test
+    public void testMcpRequestUsesSessionClientInfoOnNonBeta() throws Exception {
         String request = """
                         {
                           "jsonrpc": "2.0",
                           "id": 1,
-                          "method": "initialize",
+                          "method": "tools/call",
                           "params": {
-                            "protocolVersion": "%s",
-                            "clientInfo": {
-                              "name": "test-client",
-                              "version": "0.1"
+                            "name": "unannotatedArgTool",
+                            "arguments": {
+                              "name": "World",
+                              "count": 1
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/clientInfo": {
+                                "name": "ignored-client",
+                                "title": "Ignored Client Title",
+                                "version": "9.9.9"
+                              }
                             }
                           }
                         }
-                        """.formatted(protocolVersion);
+                        """;
+
+        ToolResponse response = client.callMCPRaw(request).run(ToolResponse.class);
+        assertThat(response, toolResponse().withTextContent("hello World of FAT Test Client"));
+    }
+
+    @Test
+    public void testMcpRequestUsesSessionDataAndIgnoresMetaOnNonBeta() throws Exception {
+        String request = """
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 1,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "checkMcpRequest",
+                            "_meta": {
+                              "io.modelcontextprotocol/clientInfo": {
+                                "name": "ignored-client",
+                                "title": "Ignored Client Title",
+                                "version": "9.9.9",
+                                "description": "Ignored Description",
+                                "websiteUrl": "https://ignored.org"
+                              },
+                              "io.modelcontextprotocol/clientCapabilities": {
+                                "ignoredCap": true
+                              }
+                            }
+                          }
+                        }
+                        """;
+
+        ToolResponse response = client.callMCPRaw(request).run(ToolResponse.class);
+        assertThat(response, toolResponse().withTextContent("OK"));
+    }
+
+    private String initialize(String protocolVersion) throws Exception {
+        McpRequest request = client.request("initialize", initializeParams().put("protocolVersion", protocolVersion));
 
         return new HttpRequest(serverLifecycle.getServer(), "/" + APP_NAME + "/mcp")
                                                                                     .requestProp(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                                                    .jsonBody(request)
+                                                                                    .jsonBody(request.toString())
                                                                                     .method("POST")
                                                                                     .expectCode(200)
                                                                                     .run(String.class);
     }
 
     /**
-     * Asserts that the supported values listed in an unsupported-version error response are exactly the GA
-     * versions, in order, and that the beta version is not mentioned anywhere in the response.
+     * Asserts that the supported values listed in an unsupported-version error response are exactly the earlier
+     * versions, in order, and that 2026-07-28 is not mentioned anywhere in the response.
      * <p>
      * Comparing the whole list, rather than checking that the response contains the expected text, means this
      * also fails if a version is added to the end of the list.
      */
-    private static void assertSupportedValuesAreGaOnly(String response) {
+    private static void assertSupportedValuesExclude20260728(String response) {
         String marker = "Supported values: ";
         int start = response.indexOf(marker);
         assertTrue("Expected the response to list the supported values but was: " + response, start >= 0);
 
         String supportedValues = response.substring(start + marker.length()).trim();
-        assertEquals("Expected the supported values to be exactly the GA versions",
+        assertEquals("Expected the supported values to be exactly the earlier versions",
                      "2025-11-25, 2025-06-18, 2025-03-26", supportedValues);
-        assertFalse("Expected the beta version not to be mentioned on a non-beta runtime but was: " + response,
+        assertFalse("Expected 2026-07-28 not to be mentioned on a non-beta runtime but was: " + response,
                     response.contains("2026-07-28"));
     }
 
