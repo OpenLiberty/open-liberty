@@ -455,6 +455,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         }
     }
 
+    @FFDCIgnore(H2BodySpool.CapacityException.class)
     private int onOrdinaryData(ChannelHandlerContext ctx, Http2Stream stream, OrdinaryState ordinary,
                                ByteBuf data, int padding, boolean endOfStream) throws Http2Exception {
         int streamId = stream.id();
@@ -484,7 +485,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
 
         int earlyCredit = endOfStream ? 0 : Math.min(length, ORDINARY_EARLY_CREDIT_MAX_BYTES - ordinary.earlyCreditGranted);
         try {
-            // The writer may settle a chunk as soon as offer schedules it. Publish
+            // The settlement worker may release credit as soon as offer schedules it. Publish
             // its early credit before the callback can account for that chunk.
             synchronized (ordinary) {
                 if (ingressAdmissionRequired && length != 0 && activeFrameGrant == null) {
@@ -497,7 +498,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         } catch (H2BodySpool.CapacityException failure) {
             abortOrdinary(stream, ordinary, failure);
             throw Http2Exception.streamError(streamId, Http2Error.ENHANCE_YOUR_CALM,
-                            "HTTP/2 body spool capacity exceeded for stream id %d", streamId);
+                            "HTTP/2 body memory capacity exceeded for stream id %d", streamId);
         } catch (RuntimeException failure) {
             abortOrdinary(stream, ordinary, failure);
             throw Http2Exception.streamError(streamId, Http2Error.INTERNAL_ERROR, failure,

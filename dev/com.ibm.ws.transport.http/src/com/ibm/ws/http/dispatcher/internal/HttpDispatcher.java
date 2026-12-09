@@ -9,7 +9,6 @@
  *******************************************************************************/
 package com.ibm.ws.http.dispatcher.internal;
 
-import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
@@ -235,7 +234,7 @@ public class HttpDispatcher {
                 h2SpoolProvider = new H2SpoolProvider(H2SpoolProvider.DEFAULT_MAX_STORED_BYTES);
                 h2SpoolClosingProvider = null;
                 h2SpoolWaitingDispatcher = null;
-            } catch (IOException | RuntimeException failure) {
+            } catch (RuntimeException failure) {
                 // Keep the completed old owner for a later endpoint-build retry.
                 FFDCFilter.processException(failure, HttpDispatcher.class.getName() + ".reopenH2SpoolProviderAfterClose", "1");
             }
@@ -275,7 +274,7 @@ public class HttpDispatcher {
                 try {
                     h2SpoolProvider = new H2SpoolProvider(H2SpoolProvider.DEFAULT_MAX_STORED_BYTES);
                     h2SpoolWaitingDispatcher = null;
-                } catch (IOException | RuntimeException failure) {
+                } catch (RuntimeException failure) {
                     FFDCFilter.processException(failure, HttpDispatcher.class.getName() + ".requireH2SpoolProvider", "1");
                     throw new IllegalStateException("Cannot initialize private HTTP/2 body spool", failure);
                 }

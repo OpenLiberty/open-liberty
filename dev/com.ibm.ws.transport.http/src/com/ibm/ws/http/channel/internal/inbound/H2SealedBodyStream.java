@@ -16,15 +16,18 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.zip.DataFormatException;
 
 import com.ibm.websphere.ras.Tr;
 import com.ibm.websphere.ras.TraceComponent;
 import com.ibm.ws.http.channel.inputstream.HttpInputStreamObserver;
+import com.ibm.ws.http.channel.internal.AsyncReadDispatchState;
 import com.ibm.ws.http.channel.internal.HttpChannelConfig;
 import com.ibm.ws.http.channel.internal.HttpMessages;
 import com.ibm.ws.http.channel.internal.h2spool.H2SealedBody;
+import com.ibm.ws.http.dispatcher.internal.HttpDispatcher;
 import com.ibm.wsspi.bytebuffer.WsByteBuffer;
 import com.ibm.wsspi.channelfw.ChannelFrameworkFactory;
 import com.ibm.wsspi.http.channel.HttpConstants;
@@ -35,7 +38,7 @@ import com.ibm.wsspi.http.channel.values.HttpHeaderKeys;
 import io.netty.channel.ChannelHandlerContext;
 import io.openliberty.http.netty.compression.HttpContentDecompressor;
 
-/** File, decoder, and read lifetime for a completed HTTP/2 request body. */
+/** Segment, decoder, and read lifetime for a completed HTTP/2 request body. */
 final class H2SealedBodyStream {
     private static final TraceComponent tc = Tr.register(H2SealedBodyStream.class,
                     HttpMessages.HTTP_TRACE_NAME, HttpMessages.HTTP_BUNDLE);
@@ -47,10 +50,12 @@ final class H2SealedBodyStream {
     private final Object decoderLock = new Object();
     private final Object readResourcesLock = new Object();
     private final AtomicBoolean closeStarted = new AtomicBoolean();
+    private final AtomicLong callbackPass = new AtomicLong();
     private final AtomicBoolean closeObserverInstalled = new AtomicBoolean();
     private final AtomicBoolean closeReported = new AtomicBoolean();
+    private volatile boolean abandoned;
     private H2SealedBody body;
-    private InputStream fileInput;
+    private InputStream bodyInput;
     private H2SealedDecodedReader decoder;
     private H2SealedBody.ReadLifetime readLifetime;
     private int readUsers;
@@ -62,6 +67,8 @@ final class H2SealedBodyStream {
     private boolean decodedComplete;
     private boolean decodedMetadataPublished;
     private boolean incompleteMetadataPublished;
+    private long callbackPrefetchPass = -1;
+    private volatile boolean replayPassClosed;
     private boolean multiRead;
     private int ratioLimit;
     private int ratioTolerance;
@@ -70,7 +77,8 @@ final class H2SealedBodyStream {
     private String contentEncoding;
     private HttpContentDecompressor decompressor;
     private long decodedBytesProduced;
-    private IOException error;
+    private volatile IOException error;
+    private AsyncReadDispatchState callbackState;
     private Runnable bodyClosed;
     private HttpInputStreamObserver observer;
 
@@ -89,6 +97,8 @@ final class H2SealedBodyStream {
         this.bodyClosed = onClose;
         input.context = context;
         input.autoRead = context != null && context.channel().config().isAutoRead();
+        callbackState = AsyncReadDispatchState.forRequest(context.channel(),
+                        ((HttpInboundServiceContextImpl) input.isc).getVC());
         this.contentEncoding = contentEncoding == null ? null : contentEncoding.toLowerCase(Locale.ROOT);
         this.decompressor = new HttpContentDecompressor();
         HttpChannelConfig config = ((HttpInboundServiceContextImpl) input.isc).getHttpConfig();
@@ -110,13 +120,16 @@ final class H2SealedBodyStream {
     }
 
     private boolean isSealedDecodedBody() {
-        // Empty one-shot compressed bodies historically reached raw EOF without a decoder.
-        return decodedReplay && (multiRead || body.length() != 0);
+        // An empty encoded body historically reached raw EOF without a decoder.
+        return decodedReplay && body.length() != 0;
     }
 
     void validate() throws IOException {
         if (error != null) {
             throw error;
+        }
+        if (abandoned) {
+            throw new IOException("Sealed HTTP/2 request body was closed before it was read");
         }
     }
 
@@ -152,13 +165,22 @@ final class H2SealedBodyStream {
             }
             return;
         }
+        if (multiRead) {
+            // Invalidate an in-flight callback without waiting for the body read.
+            replayPassClosed = true;
+            callbackPass.incrementAndGet();
+        }
         if (isSealedDecodedBody()) {
             synchronized (readResourcesLock) {
                 passClosePending = true;
             }
-        } else if (input.buffer != null) {
-            input.buffer.release();
-            input.buffer = null;
+        } else {
+            synchronized (readResourcesLock) {
+                if (input.buffer != null) {
+                    input.buffer.release();
+                    input.buffer = null;
+                }
+            }
         }
         input.closed = true;
         if (multiRead) {
@@ -181,12 +203,26 @@ final class H2SealedBodyStream {
                 if (closeStarted.get()) {
                     return false;
                 }
+                callbackPass.incrementAndGet();
                 closeSealedDecoder();
+                synchronized (readResourcesLock) {
+                    // The closed pass has no active fill while this lock is held.
+                    // A queued old worker may still hold a read use, so retire
+                    // its pending buffer before a new pass can install one.
+                    if (passClosePending) {
+                        if (input.buffer != null) {
+                            input.buffer.release();
+                            input.buffer = null;
+                        }
+                        passClosePending = false;
+                    }
+                }
                 decodedComplete = false;
                 remaining = body.length();
                 input.readChannelComplete = remaining == 0;
                 input.bytesRead = 0L;
                 decodedBytesProduced = 0L;
+                replayPassClosed = false;
             }
         }
         return true;
@@ -211,7 +247,18 @@ final class H2SealedBodyStream {
     }
 
     CompletionStage<Void> closeSealedBodyAsync() {
+        return closeSealedBodyAfterReadAsync(true);
+    }
+
+    private CompletionStage<Void> closeSealedBodyAfterReadAsync() {
+        return closeSealedBodyAfterReadAsync(false);
+    }
+
+    private CompletionStage<Void> closeSealedBodyAfterReadAsync(boolean abort) {
         synchronized (readResourcesLock) {
+            if (abort) {
+                abandoned = true;
+            }
             closeStarted.set(true);
         }
         closeSealedDecoder();
@@ -244,7 +291,7 @@ final class H2SealedBodyStream {
 
     boolean endReadyForCallback() {
         synchronized (streamingReadLock) {
-            return endReadyForCallbackLocked();
+            return !abandoned && endReadyForCallbackLocked();
         }
     }
 
@@ -254,11 +301,121 @@ final class H2SealedBodyStream {
     }
 
     boolean readReadyForCallback() throws IOException {
+        long pass;
         synchronized (streamingReadLock) {
-            if (closeStarted.get() && !endReadyForCallbackLocked()) {
-                throw new IOException("Sealed HTTP/2 request body was closed before it was read");
+            if (error != null) {
+                throw error;
             }
-            return true;
+            synchronized (readResourcesLock) {
+                if ((multiRead && replayPassClosed) || input.isClosed()) {
+                    throw new IOException("Sealed HTTP/2 request body was closed before it was read");
+                }
+                if (abandoned) {
+                    throw new IOException("Sealed HTTP/2 request body was closed before it was read");
+                }
+                if (input.buffer != null && input.buffer.hasRemaining()) {
+                    return true;
+                }
+                if (endReadyForCallbackLocked()) {
+                    return true;
+                }
+                if (closeStarted.get()) {
+                    throw new IOException("Sealed HTTP/2 request body was closed before it was read");
+                }
+                if (multiRead && !isSealedDecodedBody()) {
+                    // Raw replay retains its existing ready-from-body behavior.
+                    return true;
+                }
+                pass = callbackPass.get();
+                if (callbackPrefetchPass == pass) {
+                    return false;
+                }
+                callbackPrefetchPass = pass;
+            }
+        }
+        try {
+            // Stage body or decoded bytes on a worker before promising a nonblocking Servlet read.
+            HttpDispatcher.getExecutorService().execute(() -> prefetchForCallback(pass));
+        } catch (RuntimeException failure) {
+            IOException io = new IOException("Unable to schedule HTTP/2 request body read", failure);
+            boolean current;
+            synchronized (streamingReadLock) {
+                current = isCurrentCallbackPass(pass);
+                if (current) {
+                    error = io;
+                }
+                if (callbackPrefetchPass == pass) {
+                    callbackPrefetchPass = -1;
+                }
+            }
+            if (current && isCurrentCallbackPass(pass)) {
+                callbackState.signal();
+                throw io;
+            }
+        }
+        return false;
+    }
+
+    private boolean isCurrentCallbackPass(long pass) {
+        return pass == callbackPass.get() && (!multiRead || !replayPassClosed);
+    }
+
+    private void prefetchForCallback(long pass) {
+        Throwable failure = null;
+        boolean use = false;
+        boolean fillAttempted = false;
+        boolean signal = false;
+        try {
+            if (isCurrentCallbackPass(pass)) {
+                use = beginSealedReadUse();
+            }
+        } catch (IOException | RuntimeException | Error caught) {
+            failure = caught;
+        }
+        try {
+            synchronized (streamingReadLock) {
+                try {
+                    if (failure == null && isCurrentCallbackPass(pass)) {
+                        fillAttempted = true;
+                        fillFromSealedBodyLocked();
+                    }
+                } catch (IOException | RuntimeException | Error caught) {
+                    failure = caught;
+                } finally {
+                    boolean current = isCurrentCallbackPass(pass);
+                    if (failure != null) {
+                        if (current) {
+                            error = failure instanceof IOException ? (IOException) failure
+                                            : new IOException("Unable to read sealed HTTP/2 request body", failure);
+                        } else if (failure instanceof IOException && error == failure) {
+                            // Decoder close during replay pass retirement is not a body error.
+                            error = null;
+                        }
+                    }
+                    synchronized (readResourcesLock) {
+                        // Close may have won after the body read but before buffer installation.
+                        if (fillAttempted && (!current || abandoned) && input.buffer != null) {
+                            input.buffer.release();
+                            input.buffer = null;
+                        }
+                    }
+                    if (callbackPrefetchPass == pass) {
+                        callbackPrefetchPass = -1;
+                    }
+                    signal = current;
+                }
+            }
+        } finally {
+            endSealedReadUse(use);
+        }
+        if (signal && isCurrentCallbackPass(pass)) {
+            callbackState.signal();
+        }
+        if (failure instanceof RuntimeException) {
+            throw (RuntimeException) failure;
+        }
+        if (failure instanceof Error) {
+            throw (Error) failure;
         }
     }
 
@@ -303,7 +460,7 @@ final class H2SealedBodyStream {
     private void retireSealedReadResources() {
         H2SealedBody.ReadLifetime lifetime = null;
         synchronized (readResourcesLock) {
-            if (readLifetime == null && readUsers == 0 && liveDecoders == 0 && !passClosePending) {
+            if (readLifetime == null && readUsers == 0 && liveDecoders == 0 && !passClosePending && !abandoned) {
                 return;
             }
             if (readUsers != 0 || liveDecoders != 0) {
@@ -343,7 +500,7 @@ final class H2SealedBodyStream {
         if (remaining == 0) {
             input.readChannelComplete = true;
             if (!replay) {
-                closeSealedBodyAsync();
+                closeSealedBodyAfterReadAsync();
             }
             return false;
         }
@@ -351,10 +508,10 @@ final class H2SealedBodyStream {
             throw new IOException("Sealed HTTP/2 request body was closed before it was read");
         }
         if (input.context != null && input.context.executor().inEventLoop()) {
-            throw new IllegalStateException("File-backed request read on event loop group thread");
+            throw new IllegalStateException("Completed HTTP/2 request read on event loop group thread");
         }
-        if (!replay && fileInput == null) {
-            fileInput = body.openInputStream();
+        if (!replay && bodyInput == null) {
+            bodyInput = body.openInputStream();
         }
         if (chunk == null) {
             chunk = new byte[SEALED_READ_CHUNK];
@@ -362,20 +519,20 @@ final class H2SealedBodyStream {
         while (remaining > 0) {
             int wanted = (int) Math.min(chunk.length, remaining);
             int len = replay ? body.readAt(body.length() - remaining, chunk, 0, wanted)
-                            : fileInput.read(chunk, 0, wanted);
+                            : bodyInput.read(chunk, 0, wanted);
             if (len <= 0) {
                 throw new IOException("Sealed HTTP/2 request body ended before its recorded length");
             }
             if (closeStarted.get()) {
-                // Close may start while the file read is in progress.
+                // Close may start while the body read is in progress.
                 throw new IOException("Sealed HTTP/2 request body was closed before it was read");
             }
             remaining -= len;
             input.bytesRead = body.length() - remaining;
             if (remaining == 0 && !replay) {
                 // The wrapper returns EOF without reading the sealed stream again.
-                // Release the file after its final raw chunk has been copied.
-                closeSealedBodyAsync();
+                // Release the segments after the final raw chunk has been copied.
+                closeSealedBodyAfterReadAsync();
             }
 
             WsByteBuffer source = copySealedChunk(len);
@@ -410,7 +567,7 @@ final class H2SealedBodyStream {
             decoder = null;
         }
         if (reader != null) {
-            reader.close(); // nonblocking when a worker is inside inflation or file read
+            reader.close(); // nonblocking when a worker is inside inflation or body read
         }
     }
 
@@ -476,7 +633,7 @@ final class H2SealedBodyStream {
             throw new IOException("Sealed HTTP/2 request body was closed before it was read");
         }
         if (input.context != null && input.context.executor().inEventLoop()) {
-            throw new IllegalStateException("File-backed request read on event loop group thread");
+            throw new IllegalStateException("Completed HTTP/2 request read on event loop group thread");
         }
         H2SealedDecodedReader reader = sealedDecoderForRead();
         if (chunk == null) {
@@ -495,7 +652,7 @@ final class H2SealedBodyStream {
                 input.readChannelComplete = true;
                 closeSealedDecoder();
                 if (!multiRead) {
-                    closeSealedBodyAsync();
+                    closeSealedBodyAfterReadAsync();
                 }
                 return false;
             }
@@ -503,9 +660,20 @@ final class H2SealedBodyStream {
                 throw new IOException("Decoded HTTP/2 body made no progress");
             }
             long producedTotal = H2SealedDecodedReader.checkedDecodedLength(decodedBytesProduced, count);
+            boolean completeReplay = multiRead && reader.hasValidatedDecodedLength()
+                            && producedTotal == reader.validatedDecodedLength();
             WsByteBuffer producedBuffer = copySealedChunk(count);
             boolean installed = false;
             try {
+                if (completeReplay) {
+                    // The preflight length identifies the final output chunk. Confirm
+                    // the actual decoder's EOF and ratio before exposing that chunk.
+                    if (reader.read(chunk, 0, H2SealedDecodedReader.OUTPUT_CHUNK) != -1) {
+                        throw new IOException("Decoded HTTP/2 body changed after validation");
+                    }
+                    input.bytesRead = reader.rawBytesRead();
+                    remaining = body.length() - input.bytesRead;
+                }
                 if (closeStarted.get()) {
                     throw new IOException("Sealed HTTP/2 request body was closed before it was read");
                 }
@@ -514,8 +682,15 @@ final class H2SealedBodyStream {
                 } else if (reader.hasDeferredBodyFailure() && !multiRead) {
                     publishSealedIncompleteMetadata();
                 }
+                if (completeReplay) {
+                    closeSealedDecoder();
+                }
                 input.buffer = producedBuffer;
                 decodedBytesProduced = producedTotal;
+                if (completeReplay) {
+                    decodedComplete = true;
+                    input.readChannelComplete = true;
+                }
                 installed = true;
                 return true;
             } finally {

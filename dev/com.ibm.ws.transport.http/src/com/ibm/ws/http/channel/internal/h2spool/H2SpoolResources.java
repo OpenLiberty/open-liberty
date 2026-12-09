@@ -10,7 +10,6 @@
 package com.ibm.ws.http.channel.internal.h2spool;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -23,15 +22,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 
 /**
- * Aggregate ordinary-H2 spool budget shared by endpoint connections.
- * Directory and executor lifecycle belong to the caller.
+ * Aggregate ordinary-H2 memory budget shared by endpoint connections.
+ * Executor lifecycle belongs to the caller.
  */
 public final class H2SpoolResources {
     private static final long MAX_DEFERRED_BYTES = 64L * 1024 * 1024;
     private static final int MAX_DEFERRED_FRAMES = 4096;
-    // A body retains its slot through file deletion until its reader
-    // retires.
-    private final Path directory;
+    // A body retains its slot until its application reader retires.
     private final long maxStoredBytes;
     private final long maxPendingBytes;
     private final int maxOpenBodies;
@@ -47,17 +44,15 @@ public final class H2SpoolResources {
     private boolean closed;
 
     /**
-     * No filesystem operation occurs here. The caller establishes a private
-     * directory and keeps the off-loop cleanup executor accepting until
+     * The caller keeps the off-loop cleanup executor accepting until
      * {@link #close()} settles.
      */
-    public H2SpoolResources(Path directory, long maxStoredBytes, long maxPendingBytes, int maxOpenBodies,
+    public H2SpoolResources(long maxStoredBytes, long maxPendingBytes, int maxOpenBodies,
                             Executor writer, Executor cleanupExecutor) {
-        if (directory == null || !directory.isAbsolute() || writer == null || cleanupExecutor == null || writer == cleanupExecutor
+        if (writer == null || cleanupExecutor == null || writer == cleanupExecutor
                         || maxStoredBytes < 0 || maxPendingBytes <= 0 || maxOpenBodies <= 0) {
-            throw new IllegalArgumentException("Invalid HTTP/2 spool resource budget");
+            throw new IllegalArgumentException("Invalid HTTP/2 body memory budget");
         }
-        this.directory = directory;
         this.maxStoredBytes = maxStoredBytes;
         this.maxPendingBytes = maxPendingBytes;
         this.maxOpenBodies = maxOpenBodies;
@@ -168,18 +163,15 @@ public final class H2SpoolResources {
         private final Set<Lease> leases = new HashSet<>();
         private boolean connectionClosed;
 
-        /** Reserves one body slot without filesystem work; null if the endpoint owner has closed. */
+        /** Reserves one body slot; null if this connection or the endpoint has closed. */
         public H2BodySpool tryOpenStream(long streamStoredLimit, int streamPendingBytes, int maxDataFrameBytes,
                                          BiConsumer<Integer, Throwable> onChunkSettled) throws CapacityException {
             if (streamStoredLimit < 0 || streamPendingBytes < maxDataFrameBytes || maxDataFrameBytes <= 0 || onChunkSettled == null) {
                 throw new IllegalArgumentException("Invalid HTTP/2 stream spool capacity");
             }
             synchronized (H2SpoolResources.this) {
-                if (connectionClosed) {
-                    throw new CapacityException("HTTP/2 connection spool is closed");
-                }
-                if (closed) {
-                    return null; // no lease or file ownership transferred
+                if (connectionClosed || closed) {
+                    return null; // no lease or body ownership transferred
                 }
                 if (maxPendingBytes < maxDataFrameBytes) {
                     throw new CapacityException("HTTP/2 endpoint pending quota cannot hold one DATA frame");
@@ -188,7 +180,7 @@ public final class H2SpoolResources {
                     throw new CapacityException("HTTP/2 body slot quota exceeded");
                 }
                 Lease lease = new Lease(this);
-                H2BodySpool spool = new H2BodySpool(directory, streamStoredLimit, streamPendingBytes, maxDataFrameBytes,
+                H2BodySpool spool = new H2BodySpool(streamStoredLimit, streamPendingBytes, maxDataFrameBytes,
                                 writer, cleanupExecutor, lease, onChunkSettled);
                 lease.spool = spool;
                 active.add(lease);
@@ -261,13 +253,13 @@ public final class H2SpoolResources {
         return terminate(snapshot);
     }
 
-    /** A stream's exact aggregate reservation, retained through file deletion. */
+    /** A stream's exact allocated-segment reservation. */
     final class Lease {
         private final ConnectionScope scope;
         private long storedBytes;
         private long pendingBytes;
         private boolean released;
-        private boolean fileRetired;
+        private boolean bodyRetired;
         private boolean readLifetimeActive;
         private boolean applicationOwned;
         private boolean closeRequested;
@@ -287,7 +279,7 @@ public final class H2SpoolResources {
 
         boolean reserve(long storage, int pending, IngressGrant grant) {
             synchronized (H2SpoolResources.this) {
-                if (closed || scope.connectionClosed || released || fileRetired || storage < 0 || pending < 0 ||
+                if (closed || scope.connectionClosed || released || bodyRetired || storage < 0 || pending < 0 ||
                     storage > maxStoredBytes - reservedStoredBytes) {
                     return false;
                 }
@@ -343,7 +335,7 @@ public final class H2SpoolResources {
             }
         }
 
-        /** False means the connection closed before the handle was published. */
+        /** False means the connection closed before the body was published. */
         boolean onSealed(H2SealedBody sealedBody) {
             boolean connectionOpen;
             synchronized (H2SpoolResources.this) {
@@ -375,7 +367,7 @@ public final class H2SpoolResources {
 
         boolean beginReadLifetime(H2SealedBody sealedBody) {
             synchronized (H2SpoolResources.this) {
-                if (released || fileRetired || closeRequested || body != sealedBody || readLifetimeActive) {
+                if (released || bodyRetired || closeRequested || body != sealedBody || readLifetimeActive) {
                     return false;
                 }
                 readLifetimeActive = true;
@@ -397,13 +389,13 @@ public final class H2SpoolResources {
             }
         }
 
-        void releaseAfterDelete() {
+        void releaseAfterRetire() {
             boolean retired;
             synchronized (H2SpoolResources.this) {
-                if (fileRetired) {
+                if (bodyRetired) {
                     return;
                 }
-                fileRetired = true;
+                bodyRetired = true;
                 reservedStoredBytes -= storedBytes;
                 reservedPendingBytes -= pendingBytes;
                 storedBytes = 0;
@@ -419,7 +411,7 @@ public final class H2SpoolResources {
 
         /** Called only while holding the aggregate owner's monitor. */
         private boolean retireIfDone() {
-            if (!released && fileRetired && !readLifetimeActive) {
+            if (!released && bodyRetired && !readLifetimeActive) {
                 released = true;
                 active.remove(this);
                 scope.leases.remove(this);
@@ -432,7 +424,7 @@ public final class H2SpoolResources {
             H2BodySpool currentSpool;
             H2SealedBody currentBody;
             boolean ownedByApplication;
-            boolean deleted;
+            boolean retired;
             synchronized (H2SpoolResources.this) {
                 if (released) {
                     return CompletableFuture.completedFuture(null);
@@ -440,11 +432,11 @@ public final class H2SpoolResources {
                 currentSpool = spool;
                 currentBody = body;
                 ownedByApplication = applicationOwned;
-                deleted = fileRetired;
+                retired = bodyRetired;
             }
             if (ownedByApplication) {
                 // Application EOF/close/cancel owns the first close. A later root
-                // close retries deletion only after that close has been requested.
+                // close retries retirement only after that close has been requested.
                 return applicationCloseRequested.thenCompose(ignored -> {
                     H2SealedBody closingBody;
                     synchronized (H2SpoolResources.this) {
@@ -460,7 +452,7 @@ public final class H2SpoolResources {
                 return currentBody.closeAsync().thenCompose(done -> fullyRetired);
             }
             if (currentSpool == null) {
-                return deleted ? fullyRetired : handoff.thenCompose(H2SealedBody::closeAsync).thenCompose(done -> fullyRetired);
+                return retired ? fullyRetired : handoff.thenCompose(H2SealedBody::closeAsync).thenCompose(done -> fullyRetired);
             }
             return currentSpool.abort(new IOException("HTTP/2 connection closed")).thenCompose(ignored -> {
                 H2SealedBody sealedBody;

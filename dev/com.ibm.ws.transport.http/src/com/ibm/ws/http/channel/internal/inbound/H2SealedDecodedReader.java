@@ -19,7 +19,7 @@ import com.ibm.ws.http.channel.internal.h2spool.H2SealedBody;
 import com.ibm.wsspi.http.channel.HttpConstants;
 import com.ibm.wsspi.http.channel.exception.IllegalHttpBodyException;
 
-/** A single, bounded decode pass over the claimed raw spool file. */
+/** A single, bounded decode pass over the claimed raw body segments. */
 final class H2SealedDecodedReader implements AutoCloseable {
     static final int OUTPUT_CHUNK = 16 * 1024;
     private static final int RAW_CHUNK = 64 * 1024;
@@ -181,7 +181,7 @@ final class H2SealedDecodedReader implements AutoCloseable {
                 segmentProduced = true;
                 return produced;
             }
-            // One offered raw file segment is the bounded decoder-call unit. A
+            // One offered raw body segment is the bounded decoder-call unit. A
             // single offer may produce many 16 KiB pulls; check its final ratio
             // once, after the handler has consumed that offer's decoded output.
             if (!preserveSingleReadTransactions && (produced < 0 || decoder.needsInput())) {
@@ -302,7 +302,7 @@ final class H2SealedDecodedReader implements AutoCloseable {
             if (closeRequested.get()) {
                 throw new IOException("Decoded HTTP/2 body reader is closed");
             }
-            // Mirror the eager one-shot stream's single positional file read.
+            // Mirror the eager one-shot stream's single positional body read.
             // A short positive return is one outer decompressor transaction.
             int count = body.readAt(position, raw, 0, wanted);
             if (count <= 0) {

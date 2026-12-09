@@ -11,33 +11,33 @@ package com.ibm.ws.http.channel.internal.h2spool;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** An exclusively owned, completed ordinary HTTP/2 body. */
+/** An exclusively owned, completed ordinary HTTP/2 body held in segments. */
 public final class H2SealedBody implements AutoCloseable {
     private static final int MAX_READ_CHUNK_BYTES = 64 * 1024;
 
-    private final Path path;
+    private final int chunkBytes;
     private final long length;
     private final Executor cleanupExecutor;
     private final H2SpoolResources.Lease lease;
     private final AtomicBoolean closed = new AtomicBoolean();
-    private final Object ioLock = new Object();
-    private volatile boolean opened;
-    private boolean deleted;
+    private final Object readLock = new Object();
+    private List<byte[]> chunks;
+    private boolean opened;
     private CompletableFuture<Void> asynchronousClose;
 
-    H2SealedBody(Path path, long length, Executor cleanupExecutor, H2SpoolResources.Lease lease) {
-        this.path = path;
+    H2SealedBody(List<byte[]> chunks, int chunkBytes, long length, Executor cleanupExecutor,
+                 H2SpoolResources.Lease lease) {
+        if (chunks == null || chunkBytes <= 0 || length < 0 || cleanupExecutor == null || lease == null) {
+            throw new IllegalArgumentException("Invalid completed HTTP/2 body");
+        }
+        this.chunks = chunks;
+        this.chunkBytes = chunkBytes;
         this.length = length;
         this.cleanupExecutor = cleanupExecutor;
         this.lease = lease;
@@ -51,10 +51,7 @@ public final class H2SealedBody implements AutoCloseable {
         return lease.claimForApplication(this);
     }
 
-    /** Uses the read allowance promised when this body was admitted. */
     public ReadLifetime beginReadLifetime() throws IOException {
-        // Allocate the handle before committing its lease bit. A failed
-        // allocation must not leave a lifetime that nobody can retire.
         ReadLifetime lifetime = new ReadLifetime();
         if (closed.get() || !lease.beginReadLifetime(this)) {
             throw new IOException("HTTP/2 body is closed");
@@ -75,12 +72,9 @@ public final class H2SealedBody implements AutoCloseable {
         }
     }
 
-    /**
-     * Opens the only reader. The caller must read on an application worker, not
-     * on the Netty event loop, and close the reader even after a partial read.
-     */
+    /** Opens the only sequential reader; the caller closes it after a partial read. */
     public InputStream openInputStream() throws IOException {
-        synchronized (ioLock) {
+        synchronized (readLock) {
             if (closed.get()) {
                 throw new IOException("HTTP/2 body is closed");
             }
@@ -102,13 +96,8 @@ public final class H2SealedBody implements AutoCloseable {
 
             @Override
             public int read(byte[] bytes, int offset, int count) throws IOException {
-                if (bytes == null) {
-                    throw new NullPointerException("bytes");
-                }
-                if (offset < 0 || count < 0 || offset > bytes.length - count) {
-                    throw new IndexOutOfBoundsException();
-                }
-                synchronized (ioLock) {
+                checkRange(bytes, offset, count);
+                synchronized (readLock) {
                     if (readerClosed || closed.get()) {
                         throw new IOException("HTTP/2 body reader is closed");
                     }
@@ -116,16 +105,9 @@ public final class H2SealedBody implements AutoCloseable {
                         return 0;
                     }
                     if (position != length) {
-                        int boundedCount = (int) Math.min(Math.min((long) count, MAX_READ_CHUNK_BYTES), length - position);
-                        int read;
-                        try (FileChannel input = FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                            read = input.read(ByteBuffer.wrap(bytes, offset, boundedCount), position);
-                        }
-                        if (read <= 0) {
-                            throw new IOException("Incomplete HTTP/2 body spool");
-                        }
-                        position += read;
-                        return read;
+                        int copied = copyAt(position, bytes, offset, count);
+                        position += copied;
+                        return copied;
                     }
                 }
                 close();
@@ -134,12 +116,10 @@ public final class H2SealedBody implements AutoCloseable {
 
             @Override
             public void close() throws IOException {
-                boolean closeBody = false;
-                synchronized (ioLock) {
-                    if (!readerClosed) {
-                        readerClosed = true;
-                        closeBody = true;
-                    }
+                boolean closeBody;
+                synchronized (readLock) {
+                    closeBody = !readerClosed;
+                    readerClosed = true;
                 }
                 if (closeBody) {
                     H2SealedBody.this.close();
@@ -148,15 +128,13 @@ public final class H2SealedBody implements AutoCloseable {
         };
     }
 
-    /** A repeatable, bounded read for an application-owned uncompressed replay. */
+    /** A repeatable bounded read for uncompressed and decoded replay. */
     public int readAt(long position, byte[] bytes, int offset, int count) throws IOException {
-        if (bytes == null) {
-            throw new NullPointerException("bytes");
-        }
-        if (offset < 0 || count < 0 || offset > bytes.length - count || position < 0 || position > length) {
+        checkRange(bytes, offset, count);
+        if (position < 0 || position > length) {
             throw new IndexOutOfBoundsException();
         }
-        synchronized (ioLock) {
+        synchronized (readLock) {
             if (closed.get()) {
                 throw new IOException("HTTP/2 body is closed");
             }
@@ -169,19 +147,41 @@ public final class H2SealedBody implements AutoCloseable {
             if (position == length) {
                 return -1;
             }
-            int boundedCount = (int) Math.min(Math.min((long) count, MAX_READ_CHUNK_BYTES), length - position);
-            int read;
-            try (FileChannel input = FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                read = input.read(ByteBuffer.wrap(bytes, offset, boundedCount), position);
-            }
-            if (read <= 0) {
-                throw new IOException("Incomplete HTTP/2 body spool");
-            }
-            return read;
+            return copyAt(position, bytes, offset, count);
         }
     }
 
-    /** Schedules close and deletion without doing file I/O on the caller's thread. */
+    private int copyAt(long position, byte[] bytes, int offset, int count) throws IOException {
+        List<byte[]> current = chunks;
+        if (current == null) {
+            throw new IOException("HTTP/2 body is closed");
+        }
+        int wanted = (int) Math.min(Math.min((long) count, MAX_READ_CHUNK_BYTES), length - position);
+        int copied = 0;
+        while (copied < wanted) {
+            long absolute = position + copied;
+            long chunkIndex = absolute / chunkBytes;
+            if (chunkIndex >= current.size()) {
+                throw new IOException("Incomplete HTTP/2 in-memory body");
+            }
+            int within = (int) (absolute % chunkBytes);
+            int amount = Math.min(wanted - copied, chunkBytes - within);
+            System.arraycopy(current.get((int) chunkIndex), within, bytes, offset + copied, amount);
+            copied += amount;
+        }
+        return copied;
+    }
+
+    private static void checkRange(byte[] bytes, int offset, int count) {
+        if (bytes == null) {
+            throw new NullPointerException("bytes");
+        }
+        if (offset < 0 || count < 0 || offset > bytes.length - count) {
+            throw new IndexOutOfBoundsException();
+        }
+    }
+
+    /** Retires memory on a worker when invoked from the Netty event loop. */
     public synchronized CompletionStage<Void> closeAsync() {
         if (asynchronousClose == null) {
             CompletableFuture<Void> result = new CompletableFuture<>();
@@ -192,34 +192,32 @@ public final class H2SealedBody implements AutoCloseable {
                     try {
                         close();
                         result.complete(null);
-                    } catch (IOException | RuntimeException | Error e) {
-                        synchronized (H2SealedBody.this) {
-                            asynchronousClose = null; // allow a later deletion retry
-                        }
-                        result.completeExceptionally(e);
+                    } catch (IOException | RuntimeException | Error failure) {
+                        result.completeExceptionally(failure);
                     }
                 });
-            } catch (RuntimeException e) {
-                asynchronousClose = null; // the executor may accept a later retry
-                result.completeExceptionally(e);
+            } catch (RuntimeException rejected) {
+                try {
+                    close();
+                    result.complete(null);
+                } catch (IOException | RuntimeException | Error failure) {
+                    failure.addSuppressed(rejected);
+                    result.completeExceptionally(failure);
+                }
             }
-            return result;
         }
         return asynchronousClose;
     }
 
-    /** Close and delete the private file. Call this only off the event loop. */
+    /** Drops segment ownership and releases the shared memory reservation. */
     @Override
     public void close() throws IOException {
         closed.set(true);
+        synchronized (readLock) {
+            chunks = null;
+        }
         try {
-            synchronized (ioLock) {
-                if (!deleted) {
-                    Files.deleteIfExists(path);
-                    deleted = true;
-                }
-            }
-            lease.releaseAfterDelete();
+            lease.releaseAfterRetire();
         } finally {
             lease.onCloseRequested();
         }

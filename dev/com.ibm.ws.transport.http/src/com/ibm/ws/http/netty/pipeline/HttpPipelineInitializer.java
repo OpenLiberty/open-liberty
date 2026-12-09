@@ -102,7 +102,7 @@ public class HttpPipelineInitializer extends ChannelInitializerWrapper {
                         && (messageSizeLimit > Integer.MAX_VALUE || messageSizeLimit < 0);
         if (longH2BodySpool) {
             // NettyChain builds this initializer off-loop. Configuration alone
-            // never creates the shared spool directory or its worker threads.
+            // never creates the shared body budget or its worker threads.
             try {
                 HttpDispatcher.requireH2SpoolProvider();
             } catch (RuntimeException unavailable) {

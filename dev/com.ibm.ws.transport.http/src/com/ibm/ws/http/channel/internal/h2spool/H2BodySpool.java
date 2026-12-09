@@ -10,13 +10,6 @@
 package com.ibm.ws.http.channel.internal.h2spool;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,89 +19,79 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 
-import io.netty.buffer.ByteBuf;
 import com.ibm.ws.http.channel.internal.h2spool.H2SpoolResources.IngressGrant;
 
+import io.netty.buffer.ByteBuf;
+
 /**
- * Bounded, per-stream storage for an ordinary HTTP/2 request before END_STREAM.
- * The resource lease owns aggregate storage and file-descriptor reservations.
+ * Per-stream memory for an ordinary HTTP/2 request before END_STREAM.
+ * The lease reserves actual segment allocation against the endpoint budget.
  */
 public final class H2BodySpool {
-    private static final int MAX_CHUNK_BYTES = 16 * 1024;
-    private static final int MAX_DRAIN_CHUNKS = 64;
+    private static final int CHUNK_BYTES = 16 * 1024;
+    private static final int MAX_DRAIN_CREDITS = 64;
 
-    private final Path directory;
     private final long maxStoredBytes;
     private final int maxPendingBytes;
     private final int maxDataFrameBytes;
-    private final int chunkBytes;
-    private final Executor writer;
+    private final Executor settlementExecutor;
     private final Executor cleanupExecutor;
     private final H2SpoolResources.Lease lease;
     private final BiConsumer<Integer, Throwable> onChunkSettled;
     private final Object lock = new Object();
     private final Object drainLock = new Object();
-    private final ArrayDeque<Chunk> pending = new ArrayDeque<>();
+    private ArrayDeque<PendingCredit> pending = new ArrayDeque<>();
+    private ArrayList<byte[]> stored = new ArrayList<>();
     private final CompletableFuture<H2SealedBody> sealed = new CompletableFuture<>();
-    private volatile CompletableFuture<Void> cleaned = new CompletableFuture<>();
+    private CompletableFuture<Void> cleaned = new CompletableFuture<>();
 
-    private Chunk tail;
+    private int tailUsed;
     private long acceptedBytes;
-    private long writtenBytes;
-    private int allocatedBytes;
+    private long settledBytes;
     private int pendingBytes;
-    private boolean rejectionNotified;
-    private boolean terminalFailureNotified;
+    private int pendingAllocationBytes;
     private boolean workerScheduled;
     private boolean cleanupScheduled;
     private boolean endRequested;
     private boolean aborted;
     private boolean transferred;
     private Throwable abortCause;
-    private Path path;
-    private FileChannel channel;
 
-    /** Both executors must do file work off the event loop; cleanup must outlive writer shutdown. */
-    H2BodySpool(Path directory, long maxStoredBytes, int maxPendingBytes, int maxDataFrameBytes, Executor writer,
-                Executor cleanupExecutor, H2SpoolResources.Lease lease, BiConsumer<Integer, Throwable> onChunkSettled) {
-        if (directory == null || writer == null || cleanupExecutor == null || lease == null || onChunkSettled == null
+    H2BodySpool(long maxStoredBytes, int maxPendingBytes, int maxDataFrameBytes,
+                Executor settlementExecutor, Executor cleanupExecutor, H2SpoolResources.Lease lease,
+                BiConsumer<Integer, Throwable> onChunkSettled) {
+        if (settlementExecutor == null || cleanupExecutor == null || lease == null || onChunkSettled == null
                         || maxStoredBytes < 0 || maxDataFrameBytes <= 0 || maxPendingBytes < maxDataFrameBytes) {
-            throw new IllegalArgumentException("Invalid HTTP/2 body spool capacity");
+            throw new IllegalArgumentException("Invalid HTTP/2 body memory capacity");
         }
-        this.directory = directory;
         this.maxStoredBytes = maxStoredBytes;
         this.maxPendingBytes = maxPendingBytes;
         this.maxDataFrameBytes = maxDataFrameBytes;
-        this.chunkBytes = Math.min(MAX_CHUNK_BYTES, maxPendingBytes);
-        this.writer = writer;
+        this.settlementExecutor = settlementExecutor;
         this.cleanupExecutor = cleanupExecutor;
         this.lease = lease;
         this.onChunkSettled = onChunkSettled;
     }
 
     /**
-     * Copies DATA into reserved, finite byte chunks; no ByteBuf is retained.
-     * On capacity rejection no body bytes are copied. The stream's chunk
-     * callback reports each settled chunk so the adapter can release deferred
-     * H2 credit; bounded early credit may already have been granted on admission.
+     * Reserve worst-case allocation before decoding a complete DATA frame.
+     * Pending credit is still settled asynchronously so the adapter's early
+     * credit accounting is published before its settlement callback runs.
      */
-    /** Reserve worst-case chunk allocation for one complete DATA frame. */
     public IngressGrant tryIngressGrant(int maxPayloadBytes, Runnable wake) {
         if (wake == null || maxPayloadBytes < 0 || maxPayloadBytes > maxDataFrameBytes) {
             throw new IllegalArgumentException("Invalid HTTP/2 ingress grant request");
         }
         synchronized (lock) {
             if (aborted || endRequested || transferred) {
-                throw new IllegalStateException("HTTP/2 body spool is terminal");
+                throw new IllegalStateException("HTTP/2 body store is terminal");
             }
-            long worstAllocation = ((long) maxPayloadBytes + chunkBytes - 1L) / chunkBytes * chunkBytes;
+            long worstAllocation = ((long) maxPayloadBytes + CHUNK_BYTES - 1L) / CHUNK_BYTES * CHUNK_BYTES;
             if (worstAllocation > maxPendingBytes) {
                 throw new IllegalArgumentException("One DATA frame cannot fit HTTP/2 stream pending budget");
             }
             if (maxPayloadBytes > maxPendingBytes - pendingBytes
-                            || worstAllocation > maxPendingBytes - allocatedBytes) {
-                // Registration is under the spool lock. The writer cannot
-                // settle local pending state between the check and the wait.
+                            || worstAllocation > maxPendingBytes - pendingAllocationBytes) {
                 lease.registerIngressWaiter(wake);
                 return null;
             }
@@ -120,7 +103,7 @@ public final class H2BodySpool {
         offer(data, null);
     }
 
-    /** Copies DATA; the grant's exact newAllocation becomes lease-owned. */
+    /** Copies DATA into owned fixed-size segments without retaining a ByteBuf. */
     public void offer(ByteBuf data, IngressGrant grant) throws CapacityException {
         if (data == null) {
             throw new NullPointerException("data");
@@ -132,59 +115,58 @@ public final class H2BodySpool {
         boolean schedule = false;
         synchronized (lock) {
             if (aborted || endRequested || transferred) {
-                throw new IllegalStateException("HTTP/2 body spool is terminal");
+                throw new IllegalStateException("HTTP/2 body store is terminal");
             }
             if (length == 0) {
                 return;
             }
-            int availableInTail = tail == null ? 0 : chunkBytes - tail.used;
+            int availableInTail = stored.isEmpty() ? 0 : CHUNK_BYTES - tailUsed;
             long remaining = Math.max(0L, (long) length - availableInTail);
-            long newChunks = (remaining + chunkBytes - 1) / chunkBytes;
+            long newChunks = (remaining + CHUNK_BYTES - 1L) / CHUNK_BYTES;
+            long newAllocationLong = newChunks * CHUNK_BYTES;
             if (length > maxStoredBytes - acceptedBytes) {
-                throw new CapacityException("HTTP/2 body storage quota exceeded");
+                throw new CapacityException("HTTP/2 request size limit exceeded");
             }
-            if (length > maxPendingBytes - pendingBytes || allocatedBytes + newChunks * chunkBytes > maxPendingBytes) {
-                throw new CapacityException("HTTP/2 body pending-byte quota exceeded");
+            if (length > maxPendingBytes - pendingBytes
+                            || newAllocationLong > maxPendingBytes - pendingAllocationBytes) {
+                throw new CapacityException("HTTP/2 pending-credit capacity exceeded");
             }
-            int newAllocation = (int) (newChunks * chunkBytes);
-            int created = 0;
-            if (!lease.reserve(length, newAllocation, grant)) {
-                throw new CapacityException("HTTP/2 connection spool quota exceeded");
+            int newAllocation = (int) newAllocationLong;
+            if (!lease.reserve(newAllocation, newAllocation, grant)) {
+                throw new CapacityException("HTTP/2 body memory budget exceeded");
             }
 
-            Chunk oldTail = tail;
-            int oldTailUsed = oldTail == null ? 0 : oldTail.used;
+            int originalChunkCount = stored.size();
+            int originalTailUsed = tailUsed;
             try {
                 int sourceIndex = data.readerIndex();
                 int left = length;
                 while (left > 0) {
-                    if (tail == null || tail.used == chunkBytes) {
-                        tail = new Chunk(chunkBytes);
-                        pending.addLast(tail);
-                        created++;
-                        allocatedBytes += chunkBytes;
+                    if (stored.isEmpty() || tailUsed == CHUNK_BYTES) {
+                        stored.add(new byte[CHUNK_BYTES]);
+                        tailUsed = 0;
                     }
-                    int copied = Math.min(left, chunkBytes - tail.used);
-                    data.getBytes(sourceIndex, tail.bytes, tail.used, copied);
-                    tail.used += copied;
+                    int copied = Math.min(left, CHUNK_BYTES - tailUsed);
+                    data.getBytes(sourceIndex, stored.get(stored.size() - 1), tailUsed, copied);
+                    tailUsed += copied;
                     sourceIndex += copied;
                     left -= copied;
                 }
-            } catch (RuntimeException | Error e) {
-                if (oldTail != null) {
-                    Arrays.fill(oldTail.bytes, oldTailUsed, oldTail.bytes.length, (byte) 0);
-                    oldTail.used = oldTailUsed;
+                pending.addLast(new PendingCredit(length, newAllocation));
+            } catch (RuntimeException | Error failure) {
+                if (originalChunkCount > 0) {
+                    byte[] oldTail = stored.get(originalChunkCount - 1);
+                    Arrays.fill(oldTail, originalTailUsed, oldTail.length, (byte) 0);
                 }
-                for (int i = 0; i < created; i++) {
-                    Chunk chunk = pending.removeLast();
-                    Arrays.fill(chunk.bytes, (byte) 0);
-                    allocatedBytes -= chunkBytes;
+                while (stored.size() > originalChunkCount) {
+                    stored.remove(stored.size() - 1);
                 }
-                tail = oldTail;
-                lease.releaseOffer(length, newAllocation);
-                throw e;
+                tailUsed = originalTailUsed;
+                lease.releaseOffer(newAllocation, newAllocation);
+                throw failure;
             }
             pendingBytes += length;
+            pendingAllocationBytes += newAllocation;
             acceptedBytes += length;
             if (!workerScheduled) {
                 workerScheduled = true;
@@ -192,15 +174,17 @@ public final class H2BodySpool {
             }
         }
         if (schedule) {
-            RuntimeException rejection = scheduleWriter();
-            if (rejection != null) {
-                // This DATA was accepted; the caller must reset the stream now.
-                throw rejection;
+            try {
+                settlementExecutor.execute(this::drain);
+            } catch (RuntimeException rejected) {
+                fail(rejected);
+                requestCleanup();
+                throw rejected;
             }
         }
     }
 
-    /** Completes after ordered writes and transfers exclusive file ownership. */
+    /** Publishes only after all accepted DATA has settled and END_STREAM arrived. */
     public CompletionStage<H2SealedBody> seal() {
         boolean schedule = false;
         synchronized (lock) {
@@ -213,14 +197,19 @@ public final class H2BodySpool {
             }
         }
         if (schedule) {
-            scheduleWriter();
+            try {
+                settlementExecutor.execute(this::drain);
+            } catch (RuntimeException rejected) {
+                fail(rejected);
+                requestCleanup();
+            }
         }
         return sealed;
     }
 
-    /** After seal the returned H2SealedBody owns cleanup. */
+    /** An untransferred body remains owned by this stream on abort. */
     public CompletionStage<Void> abort(Throwable cause) {
-        Throwable terminal = cause == null ? new IOException("HTTP/2 body spool aborted") : cause;
+        Throwable terminal = cause == null ? new IOException("HTTP/2 body aborted") : cause;
         CompletableFuture<Void> attempt;
         synchronized (lock) {
             if (transferred) {
@@ -240,21 +229,9 @@ public final class H2BodySpool {
         return attempt;
     }
 
-    /** Accepted application DATA bytes, excluding H2 padding. */
     public long acceptedBytes() {
         synchronized (lock) {
             return acceptedBytes;
-        }
-    }
-
-    private RuntimeException scheduleWriter() {
-        try {
-            writer.execute(this::drain);
-            return null;
-        } catch (RuntimeException rejected) {
-            fail(rejected);
-            requestCleanup();
-            return rejected;
         }
     }
 
@@ -268,65 +245,49 @@ public final class H2BodySpool {
         try {
             cleanupExecutor.execute(this::drain);
         } catch (RuntimeException rejected) {
-            discardWithoutFileIO(rejected);
+            // Dropping references and retiring the lease do not perform I/O.
+            synchronized (drainLock) {
+                cleanupAborted();
+            }
         }
     }
 
-    /** A cancelled queued writer may run after cleanup; only one task owns the file at a time. */
     private void drain() {
         synchronized (drainLock) {
-            synchronized (lock) {
-                if (transferred) {
-                    return;
-                }
-            }
             int drained = 0;
             while (true) {
-                Chunk next;
-                boolean idle = false;
+                PendingCredit next;
+                boolean terminal;
+                boolean finish;
                 synchronized (lock) {
-                    if (aborted) {
-                        break;
+                    if (transferred) {
+                        return;
                     }
-                    next = pending.pollFirst();
-                    if (next == null && !endRequested) {
+                    terminal = aborted;
+                    next = terminal ? null : pending.pollFirst();
+                    finish = !terminal && next == null && endRequested;
+                    if (!terminal && next == null && !finish) {
                         workerScheduled = false;
-                        idle = true;
-                    }
-                    if (next == tail) {
-                        tail = null;
+                        return;
                     }
                 }
-                if (idle) {
-                    try {
-                        closeWriterChannel();
-                    } catch (Throwable failure) {
-                        fail(failure);
-                        cleanupAborted();
-                    }
+                if (terminal) {
+                    cleanupAborted();
                     return;
                 }
-                if (next == null) {
+                if (finish) {
                     finish();
                     return;
                 }
-                write(next);
-                if (++drained == MAX_DRAIN_CHUNKS) {
+                settle(next);
+                if (++drained == MAX_DRAIN_CREDITS) {
                     boolean more;
                     synchronized (lock) {
                         more = !aborted && !pending.isEmpty();
                     }
                     if (more) {
                         try {
-                            closeWriterChannel();
-                        } catch (Throwable failure) {
-                            fail(failure);
-                            cleanupAborted();
-                            return;
-                        }
-                        // Keep workerScheduled set while the next bounded batch is queued.
-                        try {
-                            writer.execute(this::drain);
+                            settlementExecutor.execute(this::drain);
                         } catch (RuntimeException rejected) {
                             fail(rejected);
                             cleanupAborted();
@@ -336,67 +297,43 @@ public final class H2BodySpool {
                     drained = 0;
                 }
             }
-            cleanupAborted();
         }
     }
 
-    private void write(Chunk chunk) {
-        Throwable failure = null;
-        try {
-            ensureFile();
-            synchronized (lock) {
-                if (aborted) {
-                    // The stream was cancelled after this chunk was dequeued.
-                    // Settle it with the original cause without reporting a new IO failure.
-                    failure = abortCause;
-                    return;
-                }
+    private void settle(PendingCredit next) {
+        Throwable failure;
+        synchronized (lock) {
+            failure = aborted ? abortCause : null;
+            pendingBytes -= next.length;
+            pendingAllocationBytes -= next.allocation;
+            if (failure == null) {
+                settledBytes += next.length;
             }
-            ByteBuffer buffer = ByteBuffer.wrap(chunk.bytes, 0, chunk.used);
-            while (buffer.hasRemaining()) {
-                if (channel.write(buffer) <= 0) {
-                    throw new IOException("No progress writing HTTP/2 body spool");
-                }
-            }
-        } catch (Throwable e) {
-            failure = e;
-            fail(e);
-        } finally {
-            Arrays.fill(chunk.bytes, (byte) 0);
-            synchronized (lock) {
-                pendingBytes -= chunk.used;
-                allocatedBytes -= chunk.bytes.length;
-                if (failure == null) {
-                    writtenBytes += chunk.used;
-                } else {
-                    terminalFailureNotified = true;
-                }
-            }
-            lease.releasePending(chunk.bytes.length);
-            notifyChunkSettled(chunk.used, failure);
         }
+        lease.releasePending(next.allocation);
+        onChunkSettled(next.length, failure);
     }
 
     private void finish() {
         try {
-            ensureFile();
-            channel.force(false);
-            closeWriterChannel();
             H2SealedBody body;
+            boolean cancelled;
             synchronized (lock) {
-                if (aborted) {
-                    body = null;
-                } else {
-                    if (writtenBytes != acceptedBytes || pendingBytes != 0 || allocatedBytes != 0) {
-                        throw new IOException("Incomplete HTTP/2 body spool");
+                cancelled = aborted;
+                if (!cancelled) {
+                    if (settledBytes != acceptedBytes || pendingBytes != 0 || pendingAllocationBytes != 0) {
+                        throw new IOException("Incomplete HTTP/2 in-memory body");
                     }
-                    body = new H2SealedBody(path, writtenBytes, cleanupExecutor, lease);
-                    path = null;
+                    List<byte[]> chunks = stored;
+                    body = new H2SealedBody(chunks, CHUNK_BYTES, settledBytes, cleanupExecutor, lease);
+                    stored = null;
                     transferred = true;
                     workerScheduled = false;
+                } else {
+                    body = null;
                 }
             }
-            if (body == null) {
+            if (cancelled) {
                 cleanupAborted();
                 return;
             }
@@ -414,46 +351,9 @@ public final class H2BodySpool {
             }
             sealed.complete(body);
             cleaned.complete(null);
-        } catch (Throwable e) {
-            fail(e);
+        } catch (Throwable failure) {
+            fail(failure);
             cleanupAborted();
-        }
-    }
-
-    private void ensureFile() throws IOException {
-        if (channel != null) {
-            return;
-        }
-        if (path != null) {
-            channel = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-            channel.position(writtenBytes);
-            return;
-        }
-        Path created;
-        try {
-            created = Files.createTempFile(directory, "h2-body-", ".tmp",
-                            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        } catch (UnsupportedOperationException e) {
-            throw new IOException("Private HTTP/2 body spool requires POSIX file permissions", e);
-        }
-        path = created;
-        try {
-            channel = FileChannel.open(created, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        } catch (IOException | RuntimeException e) {
-            try {
-                Files.deleteIfExists(created);
-                path = null;
-            } catch (IOException cleanupFailure) {
-                e.addSuppressed(cleanupFailure); // keep path for the abort cleanup retry
-            }
-            throw e;
-        }
-    }
-
-    private void closeWriterChannel() throws IOException {
-        if (channel != null) {
-            channel.close();
-            channel = null;
         }
     }
 
@@ -466,100 +366,30 @@ public final class H2BodySpool {
         }
     }
 
-    /** A second executor rejection discards RAM, but retains file ownership for retry. */
-    private void discardWithoutFileIO(Throwable cause) {
-        int releasedPending;
-        int discardedBytes = 0;
-        boolean notifyFailure;
-        synchronized (lock) {
-            tail = null;
-            releasedPending = 0;
-            while (!pending.isEmpty()) {
-                Chunk chunk = pending.removeFirst();
-                Arrays.fill(chunk.bytes, (byte) 0);
-                pendingBytes -= chunk.used;
-                allocatedBytes -= chunk.bytes.length;
-                releasedPending += chunk.bytes.length;
-                discardedBytes += chunk.used;
-            }
-            notifyFailure = !rejectionNotified && (discardedBytes > 0 || !terminalFailureNotified);
-            rejectionNotified = true;
-            if (notifyFailure) {
-                terminalFailureNotified = true;
-            }
-            // Keep the lease's pending count in step with the detached queue.
-            lease.releasePending(releasedPending);
-        }
-        IOException cleanupFailure = new IOException("HTTP/2 body cleanup executor rejected file cleanup", cause);
-        // Failure only: the callback defers reset to the event loop, even if this caller is that loop.
-        if (notifyFailure) {
-            notifyChunkSettled(discardedBytes, cleanupFailure);
-        }
-        sealed.completeExceptionally(cleanupFailure);
-        cleaned.completeExceptionally(cleanupFailure);
-    }
-
     private void cleanupAborted() {
-        List<Chunk> discarded = new ArrayList<>();
         Throwable cause;
         int releasedPending;
-        boolean notifyEmptyFailure;
         synchronized (lock) {
-            while (!pending.isEmpty()) {
-                discarded.add(pending.removeFirst());
+            if (transferred || cleaned.isDone()) {
+                return;
             }
-            tail = null;
+            cause = abortCause == null ? new IOException("HTTP/2 body aborted") : abortCause;
+            pending = new ArrayDeque<>();
+            stored = null;
+            tailUsed = 0;
+            releasedPending = pendingAllocationBytes;
             pendingBytes = 0;
-            releasedPending = allocatedBytes;
-            allocatedBytes = 0;
+            pendingAllocationBytes = 0;
             workerScheduled = false;
-            cause = abortCause == null ? new IOException("HTTP/2 body spool aborted") : abortCause;
-            notifyEmptyFailure = discarded.isEmpty() && !terminalFailureNotified;
-            terminalFailureNotified = true;
-        }
-        for (Chunk chunk : discarded) {
-            Arrays.fill(chunk.bytes, (byte) 0);
         }
         lease.releasePending(releasedPending);
-        if (notifyEmptyFailure) {
-            notifyChunkSettled(0, cause);
-        }
-        for (Chunk chunk : discarded) {
-            notifyChunkSettled(chunk.used, cause);
-        }
-        Throwable cleanupFailure = null;
-        try {
-            if (channel != null) {
-                channel.close();
-            }
-        } catch (IOException | RuntimeException | Error e) {
-            cleanupFailure = e;
-        }
-        try {
-            if (path != null) {
-                Files.deleteIfExists(path);
-            }
-        } catch (IOException | RuntimeException | Error e) {
-            if (cleanupFailure == null) {
-                cleanupFailure = e;
-            } else {
-                cleanupFailure.addSuppressed(e);
-            }
-        }
+        onChunkSettled(0, cause);
         sealed.completeExceptionally(cause);
-        if (cleanupFailure == null) {
-            synchronized (lock) {
-                channel = null;
-                path = null;
-            }
-            lease.releaseAfterDelete();
-            cleaned.complete(null);
-        } else {
-            cleaned.completeExceptionally(cleanupFailure);
-        }
+        lease.releaseAfterRetire();
+        cleaned.complete(null);
     }
 
-    private void notifyChunkSettled(int bytes, Throwable failure) {
+    private void onChunkSettled(int bytes, Throwable failure) {
         try {
             onChunkSettled.accept(bytes, failure);
         } catch (RuntimeException | Error callbackFailure) {
@@ -575,12 +405,13 @@ public final class H2BodySpool {
         }
     }
 
-    private static final class Chunk {
-        final byte[] bytes;
-        int used;
+    private static final class PendingCredit {
+        final int length;
+        final int allocation;
 
-        Chunk(int capacity) {
-            bytes = new byte[capacity];
+        PendingCredit(int length, int allocation) {
+            this.length = length;
+            this.allocation = allocation;
         }
     }
 }
