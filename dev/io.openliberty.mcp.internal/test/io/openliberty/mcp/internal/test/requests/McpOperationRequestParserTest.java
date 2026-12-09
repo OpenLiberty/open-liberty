@@ -17,6 +17,7 @@ import static io.openliberty.mcp.internal.RequestMethod.CANCELLED;
 import static io.openliberty.mcp.internal.RequestMethod.INITIALIZE;
 import static io.openliberty.mcp.internal.RequestMethod.INITIALIZED;
 import static io.openliberty.mcp.internal.RequestMethod.PING;
+import static io.openliberty.mcp.internal.RequestMethod.SERVER_DISCOVER;
 import static io.openliberty.mcp.internal.RequestMethod.TOOLS_CALL;
 import static io.openliberty.mcp.internal.RequestMethod.TOOLS_LIST;
 import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.PARSE_ERROR;
@@ -42,19 +43,16 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
-import org.skyscreamer.jsonassert.JSONAssert;
-
 import org.mcpjava.server.Icon;
 import org.mcpjava.server.ImplementationInfo;
+import org.skyscreamer.jsonassert.JSONAssert;
 
 import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.McpRequestTracker;
-import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.config.McpConfig;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
@@ -1117,6 +1115,20 @@ public class McpOperationRequestParserTest {
         }
     }
 
+    /**
+     * server/discover was added in 2026-07-28, so it is the opposite of the methods removed in that version. A request
+     * without a protocol version is a 2025-03-26 request, so it cannot call it either.
+     */
+    @Test
+    public void testServerDiscoverIsOnlySupportedFrom20260728() {
+        assertTrue("server/discover should be supported in 2026-07-28", SERVER_DISCOVER.isSupportedIn(V_2026_07_28));
+        assertFalse("server/discover should not be supported for a null protocol version", SERVER_DISCOVER.isSupportedIn(null));
+
+        for (var version : List.of(V_2025_03_26, V_2025_06_18, V_2025_11_25)) {
+            assertFalse("server/discover should be unsupported in " + version, SERVER_DISCOVER.isSupportedIn(version));
+        }
+    }
+
     @Test
     public void testParseInitializeWithoutProtocolHeaderOnBetaStillAllowed() throws Exception {
         betaProperty.set(true);
@@ -1254,13 +1266,12 @@ public class McpOperationRequestParserTest {
         var request = parser.parse(parser.preParse(validRequestFor(json, V_2026_07_28)));
 
         ImplementationInfo expectedInfo = new ImplementationInfoImpl(
-            List.of(new IconImpl("https://example.org/icon.png", "image/png", List.of("48x48"), Icon.Theme.LIGHT)),
-            "meta-client",
-            "Meta Client Title",
-            "3.0.0",
-            "Description in meta",
-            "https://example.org"
-        );
+                                                                     List.of(new IconImpl("https://example.org/icon.png", "image/png", List.of("48x48"), Icon.Theme.LIGHT)),
+                                                                     "meta-client",
+                                                                     "Meta Client Title",
+                                                                     "3.0.0",
+                                                                     "Description in meta",
+                                                                     "https://example.org");
         assertEquals("clientInfo", expectedInfo, request.clientInfo());
         assertEquals("capabilities", Map.of("roots", Map.of("listChanged", true)), request.clientCapabilities());
     }

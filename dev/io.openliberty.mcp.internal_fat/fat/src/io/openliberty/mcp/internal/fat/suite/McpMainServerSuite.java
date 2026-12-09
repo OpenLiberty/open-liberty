@@ -26,6 +26,7 @@ import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionConfigNonBetaTest
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionHeaderValidationBetaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionSchemaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionTest;
+import io.openliberty.mcp.internal.fat.protocol.ServerDiscoverTest;
 import io.openliberty.mcp.internal.fat.statelessMode.StatefulModeTest;
 import io.openliberty.mcp.internal.fat.tool.CancellationTest;
 import io.openliberty.mcp.internal.fat.tool.DefaultValueTest;
@@ -98,6 +99,7 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
                 ProtocolVersionHeaderValidationBetaTest.class,
                 ProtocolVersionTest.class,
                 ProtocolVersionSchemaTest.class,
+                ServerDiscoverTest.class,
                 StatefulModeTest.class,
                 ToolCallEventTraceTest.class,
                 ToolErrorHandlingTest.class,
