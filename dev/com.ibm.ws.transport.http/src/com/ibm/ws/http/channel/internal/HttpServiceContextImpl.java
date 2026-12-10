@@ -2276,6 +2276,15 @@ public abstract class HttpServiceContextImpl implements HttpServiceContext, FFDC
                 // if the method is HEAD we know no body will be written out; we need to mark the headers as end of stream
                 if (this.getRequestMethod().equals(MethodValues.HEAD)) {
                     complete = true;
+                } else if (!isOutgoingBodyValid() && !isTemporaryStatusCode()) {
+                    // A final response that cannot carry a body (204, 304, or an explicit Content-Length of 0)
+                    // is complete as soon as its headers are written.
+                    // sendFullOutgoing() only adds the empty END_STREAM DATA frame when the outgoing body is valid.
+                    // So if END_STREAM is not set here the stream is never closed and the client waits forever
+                    if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                        Tr.debug(tc, "formatHeaders: no body allowed on final response " + getResponse().getStatusCodeAsInt() + ", setting END_STREAM on the HEADERS frame");
+                   }
+                   complete = true;
                 }
                 ArrayList<Frame> headerFrames = link.prepareHeaders(WsByteBufferUtils.asByteArray(headerBuffers), complete);
 
