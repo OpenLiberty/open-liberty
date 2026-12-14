@@ -98,6 +98,11 @@
 			id="sipProxyAllowList" required="false" type="String"
 			default="" />
 
+		<!-- checkViaMaddr -->
+		<AD name="%checkViaMaddr.name" description="%checkViaMaddr.desc"
+			id="checkViaMaddr" required="false" type="Boolean"
+			default="true" />
+
 	</OCD>
 
 	<Designate pid="com.ibm.ws.sip.container.internal.SipContainerComponent">
