@@ -26,6 +26,17 @@
             <Option label="%environmentType.unknown" value="unknown" />
         </AD>
 
+        <AD id="umsUrl" name="%umsUrl" description="%umsUrl.desc" required="false" type="String" />
+
+        <AD id="umsTokenFile" name="%umsTokenFile" description="%umsTokenFile.desc" required="false" type="String" />
+
+        <AD id="umsCertificateFile" name="%umsCertificateFile" description="%umsCertificateFile.desc" required="false" type="String" />
+
+        <AD id="umsPayloadFormat" name="%umsPayloadFormat" description="%umsPayloadFormat.desc" required="false" type="String">
+            <Option label="%umsPayloadFormat.mapping" value="mapping" />
+            <Option label="%umsPayloadFormat.standalone" value="standalone" />
+        </AD>
+
         <AD id="outputDirectory" name="internal" description="internal use only" required="false" type="String" />
 
     </OCD>

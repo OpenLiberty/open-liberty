@@ -15,6 +15,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Paths;
 import java.security.AccessController;
+import java.security.GeneralSecurityException;
 import java.security.PrivilegedAction;
 import java.util.Dictionary;
 import java.util.HashMap;
@@ -40,6 +41,7 @@ import org.osgi.service.component.propertytypes.SatisfyingConditionTarget;
 import com.ibm.websphere.kernel.server.ServerInfoMBean;
 import com.ibm.websphere.ras.Tr;
 import com.ibm.websphere.ras.TraceComponent;
+import com.ibm.ws.ffdc.annotation.FFDCIgnore;
 import com.ibm.ws.kernel.feature.FeatureDefinition;
 import com.ibm.ws.kernel.feature.FeatureProvisioner;
 import com.ibm.ws.kernel.feature.ServerStartedPhase2;
@@ -51,8 +53,10 @@ import io.openliberty.checkpoint.spi.CheckpointPhase;
 
 /**
  * Once the server has started, and then once a day, writes the adoption
- * metrics files that IBM License Metric Tool collects. Nothing is sent over the
- * network by this component.
+ * metrics files that IBM License Metric Tool collects. When an IBM Usage
+ * Metering Service (UMS) endpoint and token are configured (containers), the
+ * same data is also posted to UMS. Without that configuration nothing is sent
+ * over the network.
  */
 @Component(immediate = true, configurationPid = "io.openliberty.adoption.metrics.AdoptionMetricsComponent", configurationPolicy = ConfigurationPolicy.OPTIONAL)
 @SatisfyingConditionTarget("(" + CONDITION_ID + "=" + CheckpointPhase.CONDITION_PROCESS_RUNNING_ID + ")")
@@ -73,6 +77,9 @@ public class AdoptionMetricsComponent {
     private static final String APP_FACTORY_FILTER = "(|(service.factoryPid=com.ibm.ws.app.manager)(service.factoryPid="
                                                      + SPRING_APP_FACTORY_PID + "))";
     private static final String FILE_PREFIX = "liberty";
+
+    /** Name of the Open Liberty product id in the SWID/product info, used to pick the ReadyTool id. */
+    private static final String OPEN_LIBERTY_UMS_NAME = "Open Liberty";
 
     private final FeatureProvisioner featureProvisioner;
     private final ServerInfoMBean serverInfo;
@@ -165,9 +172,11 @@ public class AdoptionMetricsComponent {
 
         ProductInfo product = products.get(PRODUCT_ID_WEBSPHERE);
         String componentId = COMPONENT_ID_WEBSPHERE_LIBERTY;
+        boolean openLiberty = false;
         if (product == null) {
             product = products.get(PRODUCT_ID_OPEN_LIBERTY);
             componentId = COMPONENT_ID_OPEN_LIBERTY;
+            openLiberty = true;
         }
         if (product == null) {
             debug("No Liberty product information found; skipping adoption metrics");
@@ -210,11 +219,47 @@ public class AdoptionMetricsComponent {
 
         Map<String, Object> data = new AdoptionDataCollector(EnvironmentDetector.system(), sysProps).collect(in);
 
-        String outputDir = asString(props.get("outputDirectory"));
-        File base = new File(outputDir == null || outputDir.isEmpty() ? installDir : outputDir);
-        PayloadWriter writer = new PayloadWriter(Paths.get(base.getPath()), FILE_PREFIX);
-        writer.writeMetadata(componentId, componentName, installDir);
-        writer.appendRecord(data, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        try {
+            String outputDir = asString(props.get("outputDirectory"));
+            File base = new File(outputDir == null || outputDir.isEmpty() ? installDir : outputDir);
+            PayloadWriter writer = new PayloadWriter(Paths.get(base.getPath()), FILE_PREFIX);
+            writer.writeMetadata(componentId, componentName, installDir);
+            writer.appendRecord(data, now);
+        } finally {
+            // A read-only install directory (common in containers) must not stop the UMS send.
+            sendToUms(props, data, openLiberty, product.getName(), now);
+        }
+    }
+
+    /** Posts the record to UMS when configured. Never throws, and never logs the token. */
+    @FFDCIgnore({ IOException.class, GeneralSecurityException.class })
+    private void sendToUms(Map<String, Object> props, Map<String, Object> data, boolean openLiberty,
+                           String productName, long timestampMillis) {
+        UmsConfig config = UmsConfig.resolve(props, System.getenv());
+        if (config == null) {
+            debug("UMS is not configured; adoption metrics are not sent");
+            return;
+        }
+        String productId = openLiberty ? UmsPayload.PRODUCT_ID_OPEN_LIBERTY : UmsPayload.PRODUCT_ID_WEBSPHERE_LIBERTY;
+        String body;
+        if (UmsConfig.FORMAT_STANDALONE.equals(config.payloadFormat)) {
+            body = UmsPayload.standalone(productId, openLiberty ? OPEN_LIBERTY_UMS_NAME : productName,
+                                         String.valueOf(data.get("instance_id")), timestampMillis);
+        } else {
+            body = UmsPayload.mapped(PayloadWriter.MAPPING_ID, data, timestampMillis);
+        }
+        try {
+            UmsClient.Response r = UmsClient.post(config, body);
+            // A 2xx only means UMS received the request, not that it stored the event.
+            debug("UMS answered the adoption metrics post: HTTP " + r.status + (r.isSuccess() ? "" : " " + r.body));
+        } catch (IOException e) {
+            debug("Could not send adoption metrics to UMS: " + e);
+        } catch (GeneralSecurityException e) {
+            debug("Could not send adoption metrics to UMS: " + e);
+        } catch (RuntimeException e) {
+            debug("Could not send adoption metrics to UMS: " + e);
+        }
     }
 
     private Set<String> publicFeatures() {
