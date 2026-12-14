@@ -10,35 +10,28 @@
 package io.openliberty.mcp.internal.fat.suite;
 
 import componenttest.custom.junit.runner.RepeatTestFilter;
+import componenttest.rules.repeater.RepeatTestAction;
 
 /**
- * A {@link BetaRepeatAction} which also makes the tests speak MCP protocol version 2026-07-28.
+ * A {@link RepeatTestAction} which makes the tests speak MCP protocol version 2026-07-28.
  * <p>
- * That protocol version is only available on a beta runtime, so this action is a beta repeat: its {@link #ID} starts with
- * {@link BetaRepeatAction#ID}, which means {@link BetaRepeatAction#isActive()} is also true during this repeat and
- * {@link ServerLifecycleRule} starts the server as a beta runtime.
- * <p>
- * A suite is repeated three times by using {@link Mcp2026RepeatRule} inside {@link ServerLifecycleRule}:
- * <ol>
- * <li>{@code RepeatTests.withoutModification()}: normal runtime, protocol version 2025-11-25</li>
- * <li>{@link BetaRepeatAction}: beta runtime, protocol version 2025-11-25</li>
- * <li>{@link Mcp2026RepeatAction}: beta runtime, protocol version 2026-07-28</li>
- * </ol>
- * <p>
- * Tests which cannot run on 2026-07-28 can use {@code @SkipForRepeat(Mcp2026RepeatAction.ID)}. Note that
- * {@code @SkipForRepeat} matches whole ids, so a test which skips {@link BetaRepeatAction#ID} to run only on a normal
- * runtime must also skip {@link #ID}.
+ * This action is used in a {@code RepeatTests} which is <em>inside</em> {@link ServerLifecycleRule} (see
+ * {@link McpMainServerSuite}), so repeating with it does not restart the server. It is only enabled when the server
+ * is a beta runtime, because that protocol version is only available there. It is stacked on top of the
+ * {@link BetaRepeatAction}, so both are active during the repeat. This means:
+ * <ul>
+ * <li>{@link BetaRepeatAction#isActive()} is still true, so {@code @SkipForRepeat(BetaRepeatAction.ID)} also skips this repeat.</li>
+ * <li>Test names end with {@code _MCP_BETA_2026_07_28}.</li>
+ * </ul>
+ * Tests which cannot run with protocol version 2026-07-28 can use {@code @SkipForRepeat(Mcp2026RepeatAction.ID)}.
  */
-public class Mcp2026RepeatAction extends BetaRepeatAction {
+public class Mcp2026RepeatAction implements RepeatTestAction {
 
     /** The id of this action, for use with {@code @SkipForRepeat} */
-    public static final String ID = BetaRepeatAction.ID + "_2026_07_28";
+    public static final String ID = "2026_07_28";
 
     /**
      * Returns whether the tests are currently running in the 2026-07-28 repeat.
-     * <p>
-     * This is not called {@code isActive()} because that would hide {@link BetaRepeatAction#isActive()}, which has a
-     * different meaning (and is also true in this repeat).
      *
      * @return {@code true} if the tests should use protocol version 2026-07-28
      */
@@ -47,12 +40,20 @@ public class Mcp2026RepeatAction extends BetaRepeatAction {
     }
 
     @Override
+    public boolean isEnabled() {
+        return BetaRepeatAction.isActive();
+    }
+
+    @Override
+    public void setup() {}
+
+    @Override
     public String getID() {
         return ID;
     }
 
     @Override
     public String toString() {
-        return super.toString() + ", MCP protocol version 2026-07-28";
+        return "MCP protocol version 2026-07-28";
     }
 }
