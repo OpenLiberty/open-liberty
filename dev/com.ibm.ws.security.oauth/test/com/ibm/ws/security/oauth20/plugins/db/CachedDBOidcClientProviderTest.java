@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2019 IBM Corporation and others.
+ * Copyright (c) 2014, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -22,6 +22,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLNonTransientException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,8 @@ import java.util.regex.Pattern;
 
 import javax.naming.Context;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import javax.sql.DataSource;
 
 import org.jmock.Expectations;
 import org.junit.After;
@@ -685,6 +688,43 @@ public abstract class CachedDBOidcClientProviderTest extends AbstractOidcRegistr
             } catch (OidcServerException e) {
                 String operation = "DELETE";
                 verifyExceptionPerformingDBOperationOidc(e, operation, clientId);
+            }
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(_testName, t);
+        }
+    }
+
+    /**
+     * When the database connection cannot be obtained, the OidcServerException must carry only a generic message and HTTP 500.
+     * The underlying SQL exception message (which can contain the database host name, IP address and port) must not be part of
+     * it, but must be logged on the server.
+     */
+    @Test
+    public void testGetInitializedConnection_connectionFailure() {
+        final String sensitiveMsg = "Error opening socket to server dbhost.example.com/10.1.2.3 on port 50000 with message: Connection refused";
+        try {
+            final DataSource failingDataSource = mockery.mock(DataSource.class);
+            mockery.checking(new Expectations() {
+                {
+                    // getDBConnection() retries once after a failure
+                    exactly(2).of(failingDataSource).getConnection();
+                    will(throwException(new SQLNonTransientException(sensitiveMsg)));
+                }
+            });
+            CachedDBOidcClientProvider provider = new CachedDBOidcClientProvider(PROVIDER_NAME, failingDataSource, SCHEMA_TABLE_NAME, null, null, EMPTY_STRING_ARR);
+
+            try {
+                provider.getInitializedConnection();
+                fail("Should have thrown exception but did not.");
+            } catch (OidcServerException e) {
+                assertEquals("Did not get the expected HTTP status.", HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getHttpStatus());
+                verifyExceptionString(e.getErrorDescription(), "CWWKS2301E");
+                assertFalse("Error description should not have contained the SQL exception message but did: " + e.getErrorDescription(),
+                            e.getErrorDescription().contains("dbhost.example.com") || e.getErrorDescription().contains("10.1.2.3"));
+                assertFalse("Exception message should not have contained the SQL exception message but did: " + e.getMessage(),
+                            String.valueOf(e.getMessage()).contains("dbhost.example.com"));
+                // The full details are still available on the server side
+                verifyLogMessage(outputMgr, Pattern.quote(sensitiveMsg));
             }
         } catch (Throwable t) {
             outputMgr.failWithThrowable(_testName, t);

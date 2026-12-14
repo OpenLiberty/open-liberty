@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2022 IBM Corporation and others.
+ * Copyright (c) 2014, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -27,6 +27,7 @@ import org.junit.Test;
 
 import com.ibm.oauth.core.api.OAuthResult;
 import com.ibm.oauth.core.api.error.OAuthException;
+import com.ibm.oauth.core.api.error.OidcServerException;
 import com.ibm.oauth.core.api.error.oauth20.OAuth20Exception;
 import com.ibm.oauth.core.internal.oauth20.OAuth20Constants;
 
@@ -58,6 +59,37 @@ public class OAuth20AuthorizeRequestExceptionHandlerTest {
         OAuth20AuthorizeRequestExceptionHandler handler = createHandler();
 
         handler.handleResultException(req, rsp, result);
+    }
+
+    /**
+     * A server error (such as a database connection failure) must be reported with its HTTP status instead of 200, and only the
+     * message carried by the exception, which must not contain internal details, is written to the response.
+     */
+    @Test
+    public void informResourceOwner_serverError_setsHttpStatus() throws Exception {
+        final String genericMessage = "CWWKS2301E: The OAuth feature could not obtain a connection to the database.";
+        final Locale locale = new Locale("en_us");
+        final PrintWriter pw = mockery.mock(PrintWriter.class);
+        final OidcServerException exception = new OidcServerException(genericMessage, "server_error",
+                HttpServletResponse.SC_INTERNAL_SERVER_ERROR, new Exception("Error opening socket to server host/1.2.3.4 on port 50000"));
+
+        createRequestExpectations(locale);
+        mockery.checking(new Expectations() {
+            {
+                one(result).getStatus();
+                will(returnValue(OAuthResult.STATUS_FAILED));
+                one(result).getCause();
+                will(returnValue(exception));
+                one(rsp).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                one(rsp).setLocale(locale);
+                one(rsp).getWriter();
+                will(returnValue(pw));
+                one(pw).print(genericMessage);
+            }
+        });
+
+        // A null redirect URI is what the caller passes when the client lookup failed
+        new OAuth20AuthorizeRequestExceptionHandler(OAuth20Constants.RESPONSE_TYPE_CODE, null, "").handleResultException(req, rsp, result);
     }
 
     private OAuth20AuthorizeRequestExceptionHandler createHandler() {
