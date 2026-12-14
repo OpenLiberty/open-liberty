@@ -55,6 +55,7 @@ import io.openliberty.mcp.internal.requests.RequestId;
 import io.openliberty.mcp.internal.requests.parsing.CancellationNotificationParser;
 import io.openliberty.mcp.internal.requests.parsing.InitializeRequestParser;
 import io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser;
+import io.openliberty.mcp.internal.responses.CacheScope;
 import io.openliberty.mcp.internal.responses.McpDiscoverResult;
 import io.openliberty.mcp.internal.responses.McpInitializeResult;
 import io.openliberty.mcp.internal.responses.McpInitializeResult.ServerInfo;
@@ -563,8 +564,13 @@ public class McpServlet extends HttpServlet {
     private void listTools(McpTransport transport, McpOperationMetrics metrics) throws IOException {
         ToolRegistry toolRegistry = ToolRegistry.get();
 
+        McpProtocolVersion protocolVersion = transport.getProtocolVersion();
+        boolean supportsCacheHints = protocolVersion.supportsCacheHints();
+
         if (!toolRegistry.hasTools()) {
-            sendSuccessResponseAndEndMetrics(transport, new ToolResult(List.of()), metrics);
+            // With no tools, every client sees the same empty list
+            ToolResult emptyResult = supportsCacheHints ? new ToolResult(List.of(), null, mcpConfig.toolListTtlMs(), CacheScope.PUBLIC) : new ToolResult(List.of(), null);
+            sendSuccessResponseAndEndMetrics(transport, emptyResult, metrics);
             return;
         }
 
@@ -592,7 +598,13 @@ public class McpServlet extends HttpServlet {
                                                         .toList();
 
         String nextCursor = theresMore ? authorisedTools.get(PAGE_SIZE - 1).name() : null;
-        ToolResult toolResult = new ToolResult(response, nextCursor);
+        ToolResult toolResult;
+        if (supportsCacheHints) {
+            // The scope is decided from all of the tools, not only this page, because every page of a list must have the same scope
+            toolResult = new ToolResult(response, nextCursor, mcpConfig.toolListTtlMs(), Authorizer.listCacheScope(allTools));
+        } else {
+            toolResult = new ToolResult(response, nextCursor);
+        }
 
         sendSuccessResponseAndEndMetrics(transport, toolResult, metrics);
     }

@@ -172,6 +172,14 @@ public class McpProtocolVersionTest {
     }
 
     @Test
+    public void testSupportsCacheHints() {
+        assertTrue(McpProtocolVersion.V_2026_07_28.supportsCacheHints());
+        assertFalse(McpProtocolVersion.V_2025_11_25.supportsCacheHints());
+        assertFalse(McpProtocolVersion.V_2025_06_18.supportsCacheHints());
+        assertFalse(McpProtocolVersion.V_2025_03_26.supportsCacheHints());
+    }
+
+    @Test
     public void testIsOlderThan() {
         assertTrue(McpProtocolVersion.V_2025_03_26.isOlderThan(McpProtocolVersion.V_2025_06_18));
         assertTrue(McpProtocolVersion.V_2025_06_18.isOlderThan(McpProtocolVersion.V_2025_11_25));

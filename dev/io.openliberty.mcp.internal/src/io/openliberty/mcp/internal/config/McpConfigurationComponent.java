@@ -44,6 +44,7 @@ public class McpConfigurationComponent {
     private volatile McpServerConfigProps config;
     private volatile String servicePid;
 
+    private static final String CFG_TOOL_LIST_TTL = "toolListTtl";
     private static final String CFG_ENABLE_ENDPOINT = "enableEndpoint";
     private static final String CFG_MINIMUM_PROTOCOL_VERSION = "minProtocolVersion";
     private static final String CFG_MAXIMUM_PROTOCOL_VERSION = "maxProtocolVersion";
@@ -70,6 +71,7 @@ public class McpConfigurationComponent {
         String path = (String) properties.get("path");
         boolean stateless = (boolean) properties.get("stateless");
         long asyncTimeout = (long) properties.get("asyncTimeout");
+        long toolListTtl = (long) properties.get(CFG_TOOL_LIST_TTL);
         Duration sessionTimeout = Duration.ofSeconds((Long) properties.get("sessionTimeout"));
         McpConfig.EnableEndpoint enableEndpoint = parseEnableEndpoint(properties);
 
@@ -95,7 +97,7 @@ public class McpConfigurationComponent {
         }
 
         this.config = new McpServerConfigProps(stateless, moduleName, path, servicePid, sessionTimeout, serverInfo, asyncTimeout,
-                                               minProtocolVersion, maxProtocolVersion, enableEndpoint);
+                                               toolListTtl, minProtocolVersion, maxProtocolVersion, enableEndpoint);
     }
 
     /**

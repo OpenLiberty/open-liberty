@@ -44,6 +44,14 @@ public interface McpConfig {
     long asyncTimeoutMs();
 
     /**
+     * Returns how long in milliseconds a client may consider a {@code tools/list} result fresh. It is sent to
+     * clients as the {@code ttlMs} caching hint.
+     *
+     * @return the tool list time to live in milliseconds, never negative
+     */
+    long toolListTtlMs();
+
+    /**
      * Returns the oldest MCP protocol version which requests may use (inclusive)
      *
      * @return the minimum protocol version
@@ -93,12 +101,12 @@ public interface McpConfig {
     /**
      * Controls whether the MCP endpoint is registered for this module.
      * <ul>
-     *   <li>{@code true} – always register the endpoint. Applications that register tools only dynamically
-     *       (via {@code ToolManager}) must set this, because dynamic registration happens too late for the
-     *       endpoint to be detected automatically.</li>
-     *   <li>{@code auto} – register the endpoint only when {@code @Tool}-annotated methods are discovered
-     *       in the module (default).</li>
-     *   <li>{@code false} – never register the endpoint.</li>
+     * <li>{@code true} – always register the endpoint. Applications that register tools only dynamically
+     * (via {@code ToolManager}) must set this, because dynamic registration happens too late for the
+     * endpoint to be detected automatically.</li>
+     * <li>{@code auto} – register the endpoint only when {@code @Tool}-annotated methods are discovered
+     * in the module (default).</li>
+     * <li>{@code false} – never register the endpoint.</li>
      * </ul>
      *
      * @return the configured endpoint-enable mode

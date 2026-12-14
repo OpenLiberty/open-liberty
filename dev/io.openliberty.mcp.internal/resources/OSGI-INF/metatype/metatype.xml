@@ -44,6 +44,13 @@
         type="String"
         ibm:type="duration(ms)"
         default="30s"/>
+    <AD name="%toolListTtl.name"
+        description="%toolListTtl.description"
+        id="toolListTtl"
+        required="false"
+        type="String"
+        ibm:type="duration(ms)"
+        default="0s"/>
     <AD name="%enableEndpoint.name"
         description="%enableEndpoint.description"
         id="enableEndpoint"
