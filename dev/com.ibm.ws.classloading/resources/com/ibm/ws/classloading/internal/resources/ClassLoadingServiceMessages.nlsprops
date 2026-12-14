@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2011, 2025 IBM Corporation and others.
+# Copyright (c) 2011, 2026 IBM Corporation and others.
 # All rights reserved. This program and the accompanying materials
 # are made available under the terms of the Eclipse Public License 2.0
 # which accompanies this distribution, and is available at
@@ -177,6 +177,12 @@ cls.classloader.config.typo2.useraction=Check the server configuration for inval
 cls.classloader.suggested.feature=CWWKL0084W: The {0} class could not be loaded. Try enabling the {1} feature or a newer version of the feature in the server.xml file.
 cls.classloader.suggested.feature.explanation=A class that is typically provided by one or more server features could not be loaded.
 cls.classloader.suggested.feature.useraction=Try enabling the specified feature or a newer version of the feature in the server.xml file.
+
+# {0} - bundle symbolic name
+# {1} - bundle version
+cls.native.access.not.enabled.bundle=CWWKL0086W: The {0} bundle (version {1}) declares native code libraries with the Bundle-NativeCode header, but the Java virtual machine (JVM) did not start with native access enabled for classpath code. Depending on the Java version, the JVM might issue warnings or cause failures when the bundle loads its native libraries.
+cls.native.access.not.enabled.bundle.explanation=The bundle loads native libraries from classpath code, which runs in an unnamed module. Certain Java releases treat native access from classpath code as a restricted operation unless the Java virtual machine (JVM) starts with the --enable-native-access=ALL-UNNAMED option. Because the server started without this option, the JVM might issue warnings or fail when the bundle loads its native libraries.
+cls.native.access.not.enabled.bundle.useraction=Add the --enable-native-access=ALL-UNNAMED option on its own line in the jvm.options file in the server configuration directory (${server.config.dir}/jvm.options). If the file does not exist, create it. Then restart the server.
 
 ####################### com.ibm.ws.classloader.context bundle messages 0090-0099 ###################
 ####################################################################################################

@@ -52,7 +52,8 @@ src: \
 	test-applications/testResourceAdaptor.jar/src, \
 	test-resourceadapters/testDummyRA/src, \
 	test-bundles/userApiBundle/src, \
-	test-bundles/libraryUserBundle/src
+	test-bundles/libraryUserBundle/src, \
+	test-bundles/nativeCodeBundle/src
 
 fat.project: true
 -sub: *.bnd
