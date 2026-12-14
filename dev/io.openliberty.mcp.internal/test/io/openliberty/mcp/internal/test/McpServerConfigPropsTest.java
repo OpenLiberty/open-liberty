@@ -98,7 +98,8 @@ public class McpServerConfigPropsTest {
      */
     private static McpServerConfigProps configWithRange(McpProtocolVersion min, McpProtocolVersion max) {
         return new McpServerConfigProps(false, null, McpServerConfigProps.FALLBACK_PATH, null, Duration.ofMinutes(10), null,
-                                        McpServerConfigProps.DEFAULT_ASYNC_TIMEOUT_MS, min, max, McpConfig.EnableEndpoint.AUTO);
+                                        McpServerConfigProps.DEFAULT_ASYNC_TIMEOUT_MS, McpServerConfigProps.DEFAULT_TOOL_LIST_TTL_MS, min, max,
+                                        McpConfig.EnableEndpoint.AUTO);
     }
 
     /**
@@ -108,7 +109,7 @@ public class McpServerConfigPropsTest {
      * beta setting at the time of the call.
      */
     private static McpServerConfigProps configWithOtherSettingsOnly() {
-        return new McpServerConfigProps(true, "app", "/custom", null, Duration.ofMinutes(5), null, 1_000, null, null, McpConfig.EnableEndpoint.AUTO);
+        return new McpServerConfigProps(true, "app", "/custom", null, Duration.ofMinutes(5), null, 1_000, 60_000, null, null, McpConfig.EnableEndpoint.AUTO);
     }
 
     /**

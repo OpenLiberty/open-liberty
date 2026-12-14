@@ -20,6 +20,7 @@ public class Mcp extends ConfigElement {
     private String moduleName;
     private String path;
     private String asyncTimeout;
+    private String toolListTtl;
     private String minProtocolVersion;
     private String maxProtocolVersion;
     private String enableEndpoint;
@@ -73,6 +74,18 @@ public class Mcp extends ConfigElement {
     }
 
     /**
+     * @return the time to live of a tools/list result
+     */
+    public String getToolListTtl() {
+        return toolListTtl;
+    }
+
+    @XmlAttribute
+    public void setToolListTtl(String toolListTtl) {
+        this.toolListTtl = toolListTtl;
+    }
+
+    /**
      * @return the minimum accepted MCP protocol version
      */
     public String getMinProtocolVersion() {
@@ -119,6 +132,8 @@ public class Mcp extends ConfigElement {
             builder.append("path=\"" + path + "\" ");
         if (asyncTimeout != null)
             builder.append("asyncTimeout=\"" + asyncTimeout + "\" ");
+        if (toolListTtl != null)
+            builder.append("toolListTtl=\"" + toolListTtl + "\" ");
         if (minProtocolVersion != null)
             builder.append("minProtocolVersion=\"" + minProtocolVersion + "\" ");
         if (maxProtocolVersion != null)

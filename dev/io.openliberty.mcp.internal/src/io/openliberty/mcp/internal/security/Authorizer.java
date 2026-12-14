@@ -9,9 +9,12 @@
  *******************************************************************************/
 package io.openliberty.mcp.internal.security;
 
+import java.util.Collection;
+
 import io.openliberty.mcp.internal.McpTransport;
 import io.openliberty.mcp.internal.ToolMetadata;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpResponseException;
+import io.openliberty.mcp.internal.responses.CacheScope;
 import io.openliberty.mcp.internal.security.SecurityRequirement.SecurityAnnotation;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -32,6 +35,23 @@ public class Authorizer {
      */
     public static boolean isAuthorized(McpTransport transport, ToolMetadata tmd) {
         return passedAuthorization(transport, tmd);
+    }
+
+    /**
+     * Returns who may cache a {@code tools/list} result.
+     * <p>
+     * It is {@link CacheScope#PUBLIC} when every client sees the same tools, which is the case when no tool
+     * requires authentication. A tool with {@code @RolesAllowed} is listed only to callers who have one of its
+     * roles, so the list depends on who is asking and the scope is {@link CacheScope#PRIVATE}. Tools which are
+     * always listed ({@code @PermitAll} or no annotation) and tools which are never listed ({@code @DenyAll})
+     * are the same for every caller.
+     *
+     * @param tools all of the tools which could be listed, not only those on one page of the result
+     * @return the cache scope of the list
+     */
+    public static CacheScope listCacheScope(Collection<ToolMetadata> tools) {
+        boolean sameForAllCallers = tools.stream().noneMatch(tmd -> tmd.securityRequirement().securityAnnotation() == SecurityAnnotation.ROLES);
+        return sameForAllCallers ? CacheScope.PUBLIC : CacheScope.PRIVATE;
     }
 
     /**

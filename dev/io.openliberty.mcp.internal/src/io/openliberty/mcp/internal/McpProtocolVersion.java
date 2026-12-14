@@ -180,6 +180,22 @@ public enum McpProtocolVersion {
         return isAtLeast(V_2026_07_28);
     }
 
+    /**
+     * Returns true if results of this protocol version carry the caching hints {@code ttlMs} and {@code cacheScope}.
+     * The hints were added in protocol version 2026-07-28.
+     * <p>
+     * This is deliberately an exhaustive switch with no default, so that adding a new protocol version
+     * forces a decision on what it returns here.
+     *
+     * @return true if results carry caching hints
+     */
+    public boolean supportsCacheHints() {
+        return switch (this) {
+            case V_2026_07_28 -> true;
+            case V_2025_11_25, V_2025_06_18, V_2025_03_26 -> false;
+        };
+    }
+
     public static class McpProtocolVersionAdapter implements JsonbAdapter<McpProtocolVersion, String> {
 
         @Override
