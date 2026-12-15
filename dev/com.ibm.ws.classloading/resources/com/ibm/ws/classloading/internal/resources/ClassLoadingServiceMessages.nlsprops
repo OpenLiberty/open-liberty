@@ -141,6 +141,12 @@ cls.provider.class.space.conflict=CWWKL0033W: The class loader [{0}] is incompat
 cls.provider.class.space.conflict.explanation=A class loader has been configured to delegate to a specified class provider and will share class instances. However, they have been configured to see different API sets. The delegating class loader and the class provider must be configured to see the same set of APIs in order to have consistent application behavior.
 cls.provider.class.space.conflict.useraction=Update the configuration so the delegating class loader and the class provider can see the same API set.
 
+# {0} - class loader id
+# {1} - provider id
+cls.provider.missing=CWWKL0034W: The class loader [{0}] cannot locate the class provider [{1}]. Ensure that the referenced resource adapter is configured and the required connector feature is enabled.
+cls.provider.missing.explanation=A class loader has been configured to delegate to a class provider, but no class provider service with the specified ID could be located. This occurs when the resource adapter is not configured or is not available, or when no connector feature is enabled. The class provider is not used by the class loader.
+cls.provider.missing.useraction=Verify that the classProviderRef attribute specifies a valid resource adapter ID and that the appropriate connector feature (e.g. connectors-1.7, connectors-2.0, or jca-1.7) is enabled.
+
 slf.no.cache=CWWKL0070E: The cache directory did not create successfully.
 slf.no.cache.explanation=The system was not able to create a folder on the disk.
 slf.no.cache.useraction=Make sure that the drive is has the correct write permissions and that there is enough space on disk

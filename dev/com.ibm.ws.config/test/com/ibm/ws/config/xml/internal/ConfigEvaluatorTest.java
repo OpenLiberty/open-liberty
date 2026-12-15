@@ -2622,6 +2622,56 @@ public class ConfigEvaluatorTest {
 
     }
 
+    private Dictionary<String, Object> evaluateClassProviderRef(String elementPid, String classProviderRefValue) throws Exception {
+        changeLocationSettings("default");
+
+        MockObjectClassDefinition ocd = new MockObjectClassDefinition("classloader");
+        MockAttributeDefinition classProviderRef = new MockAttributeDefinition("classProviderRef", AttributeDefinition.STRING, 10, null);
+        // the metatype of the resource adapter is not registered, as when no connector feature is enabled
+        classProviderRef.setReferencePid("com.ibm.ws.jca.resourceAdapter");
+        ocd.addAttributeDefinition(classProviderRef);
+
+        MockBundle bundle = new MockBundle();
+        MockMetaTypeInformation metatype = new MockMetaTypeInformation(bundle);
+        metatype.add(elementPid, true, ocd);
+
+        MetaTypeRegistry registry = new MetaTypeRegistry();
+        assertFalse("The registry should be updated", registry.addMetaType(metatype).isEmpty());
+
+        TestConfigEvaluator evaluator = createConfigEvaluator(registry, null);
+        evaluator.setLookupMap(new HashMap<ConfigID, String>());
+
+        String xml = "<server>" +
+                     "    <" + elementPid + " id=\"one\" classProviderRef=\"" + classProviderRefValue + "\"/>" +
+                     "</server>";
+        ServerConfiguration serverConfig = configParser.parseServerConfiguration(new StringReader(xml));
+
+        ConfigElement entry = serverConfig.getFactoryInstance(elementPid, null, "one");
+        return evaluator.evaluate(entry, registry.getRegistryEntry(elementPid)).getProperties();
+    }
+
+    // The classProviderRef of a classloader element is dropped when the resource adapter metatype is not
+    // registered. The unresolved values must be kept so the class loading service can warn about them.
+    @Test
+    public void testUnresolvedClassProviderRefIsRecorded() throws Exception {
+        Dictionary<String, Object> properties = evaluateClassProviderRef("com.ibm.ws.classloading.classloader", "myRA,otherRA");
+
+        Object resolved = properties.get("classProviderRef");
+        assertTrue("The unresolvable reference must not be resolved", resolved == null || ((String[]) resolved).length == 0);
+        Object unresolved = properties.get("classProviderRef.unresolved");
+        assertNotNull("The unresolved classProviderRef values should be recorded", unresolved);
+        assertEquals(Arrays.asList("myRA", "otherRA"), Arrays.asList((String[]) unresolved));
+        assertFalse("No CWWKG0033W is expected because the target metatype is unknown", outputMgr.checkForMessages("CWWKG0033W"));
+    }
+
+    // Other elements must not get the additional property
+    @Test
+    public void testUnresolvedClassProviderRefNotRecordedForOtherElements() throws Exception {
+        Dictionary<String, Object> properties = evaluateClassProviderRef("com.ibm.ws.test.other", "myRA");
+
+        assertNull(properties.get("classProviderRef.unresolved"));
+    }
+
     // Test the case where a filter doesn't match any configurations
     @Test
     public void testFilterLookupFailure1() throws Exception {

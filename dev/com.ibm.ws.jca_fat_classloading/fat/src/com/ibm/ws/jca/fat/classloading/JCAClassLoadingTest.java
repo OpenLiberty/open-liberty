@@ -14,6 +14,7 @@ package com.ibm.ws.jca.fat.classloading;
 
 import static componenttest.custom.junit.runner.Mode.TestMode.FULL;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.EnterpriseArchive;
@@ -159,6 +160,25 @@ public class JCAClassLoadingTest extends FATServletClient {
 
         // Manually do the stop here so we don't ignore this exception for all tests in the @After stop
         server.stopServer("CWWKG0033W");
+    }
+
+    /**
+     * A classProviderRef to a resource adapter cannot be resolved when no connector feature is enabled, because the
+     * resource adapter metatype is not registered. The application class loader must warn about the ignored class
+     * provider (CWWKL0034W), not report a missing shared library (CWWKL0005E).
+     */
+    @Test
+    @Mode(FULL)
+    public void testClassProviderRefWithoutConnectorFeature() throws Exception {
+        restartWithNewConfig(false);
+
+        String msg = server.waitForStringInLogUsingMark("CWWKL0034W: .*DummyRA");
+        assertNotNull("Expected to see message 'CWWKL0034W' in logs but did not find it when the classProviderRef cannot be resolved because no connector feature is enabled.", msg);
+        assertTrue("CWWKL0005E is about shared libraries and must not be reported for a class provider.",
+                   server.findStringsInLogs("CWWKL0005E").isEmpty());
+
+        // Manually do the stop here so we don't ignore this warning for all tests in the @After stop
+        server.stopServer("CWWKL0034W");
     }
 
     @Test
