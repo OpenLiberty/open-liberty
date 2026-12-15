@@ -2633,12 +2633,14 @@ public class H2StreamProcessor {
             if (currentFrame.getFrameType() == FrameTypes.DATA) {
                 FrameData data = (FrameData) currentFrame;
                 // Check flow control window or if pending writes are present
-                 if (!pendingWriteQueue.isEmpty() || isWindowLimitExceeded(data)) {
+                 if (!pendingWriteQueue.isEmpty() || retryInProgress.get() || isWindowLimitExceeded(data)) {
                     // DEFER the write instead of blocking - this is the key change
                     if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
                         Tr.debug(tc, "attemptFrameWrite: stream: " + myID + " pending writes found: " + pendingWriteQueue.size() + ", or window limit exceeded. Deferring write");
                     }
-                    return deferDataWrite(data);
+                    deferDataWrite(data);
+                    flushDataWaitingForWindowUpdate();
+                    return WriteResult.DEFERRED;
                 }
 
                 // Window available and no pending writes - write immediately
