@@ -488,4 +488,52 @@ public class MaxMessageSizeLimitTests {
         }
         return count;
     }
+
+    @Test
+    public void testPayloadLargerThan2GB() throws Exception {
+        ServerConfiguration configuration = server.getServerConfiguration();
+        HttpEndpoint httpEndpoint = configuration.getHttpEndpoints().getById("defaultHttpEndpoint");
+        httpEndpoint.getHttpOptions().setMessageSizeLimit(-1); // Unlimited
+
+        server.setMarkToEndOfLog();
+        server.setTraceMarkToEndOfDefaultTrace();
+        server.updateServerConfiguration(configuration);
+        server.waitForConfigUpdateInLogUsingMark(Collections.singleton(APP_NAME), false, "CWWKT0016I:.*FileUpload.*");
+
+        long twoAndHalfGB = 2_684_354_560L; // 2.5 GB (> Integer.MAX_VALUE bytes)
+        int chunkSize = 64 * 1024; // 64 KB
+
+        URL url = new URL("http://" + server.getHostname() + ":" + server.getHttpDefaultPort() + "/" + APP_NAME + "/ChunkSizeTestServlet?countBody=true");
+        LOG.info("Sending 2.5 GB request to " + url);
+
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setDoOutput(true);
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "application/octet-stream");
+        conn.setFixedLengthStreamingMode(twoAndHalfGB);
+
+        byte[] zeroBuffer = new byte[chunkSize];
+        long bytesSent = 0;
+        try (OutputStream os = conn.getOutputStream()) {
+            while (bytesSent < twoAndHalfGB) {
+                long remaining = twoAndHalfGB - bytesSent;
+                int toWrite = (int) Math.min(chunkSize, remaining);
+                os.write(zeroBuffer, 0, toWrite);
+                bytesSent += toWrite;
+            }
+            os.flush();
+        }
+
+        try {
+            assertEquals("Expected HTTP 200 for 2.5 GB upload with unlimited messageSizeLimit", 200, conn.getResponseCode());
+            String body;
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                body = reader.readLine();
+            }
+            // The servlet reports how many bytes it read. A body cut at 2^31 bytes would show up here.
+            assertEquals("Servlet did not read the full 2.5 GB body", "BYTES=" + twoAndHalfGB, body);
+        } finally {
+            conn.disconnect();
+        }
+    }
 }
