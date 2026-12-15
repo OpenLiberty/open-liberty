@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 1997, 2022 IBM Corporation and others.
+ * Copyright (c) 1997, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -236,7 +236,26 @@ public class LTPATokenizer {
     }
 
     /*
+     * Returns true if the character is a delimiter or a backslash, i.e. a
+     * character that is escaped by a preceding backslash.
+     */
+    private static final boolean isEscapable(char c) {
+        return c == TOKEN_DELIM_PERCENT
+               || c == USER_DATA_DELIM_DOLLAR
+               || c == USER_ATTRIB_DELIM_COLON
+               || c == STRING_ATTRIB_DELIM_CHAR_PIPE
+               || c == BACKSLASH;
+    }
+
+    /*
      * Remove the delimination of the String form.
+     *
+     * A backslash is doubled only when unescape() would otherwise consume it,
+     * i.e. when it is the last character or is followed by a delimiter or
+     * another backslash. A backslash followed by any other character is left
+     * as is, because unescape() keeps it as is. This keeps escape() and
+     * unescape() symmetric and keeps the user data in the same form as the
+     * one signed by other LTPA token producers (for example "CN=A\, B").
      *
      * @param str The String form
      */
@@ -255,8 +274,12 @@ public class LTPATokenizer {
                 case USER_DATA_DELIM_DOLLAR:
                 case USER_ATTRIB_DELIM_COLON:
                 case STRING_ATTRIB_DELIM_CHAR_PIPE:
-                case BACKSLASH:
                     sb.append(BACKSLASH);
+                    break;
+                case BACKSLASH:
+                    if (i == len - 1 || isEscapable(str.charAt(i + 1))) {
+                        sb.append(BACKSLASH);
+                    }
                     break;
                 default:
                     break;
@@ -279,11 +302,7 @@ public class LTPATokenizer {
             char c = str.charAt(i);
             if ((c == BACKSLASH) && (i < len - 1)) {
                 char next = str.charAt(i + 1);
-                if (next == USER_DATA_DELIM_DOLLAR
-                        || next == USER_ATTRIB_DELIM_COLON
-                        || next == TOKEN_DELIM_PERCENT
-                        || next == STRING_ATTRIB_DELIM_CHAR_PIPE
-                        || next == BACKSLASH) {
+                if (isEscapable(next)) {
                     // add escaped character then i++ (move on)
                     sb.append(next);
                     i++;
