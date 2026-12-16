@@ -21,6 +21,7 @@ import static io.openliberty.mcp.internal.RequestMethod.SERVER_DISCOVER;
 import static io.openliberty.mcp.internal.RequestMethod.TOOLS_CALL;
 import static io.openliberty.mcp.internal.RequestMethod.TOOLS_LIST;
 import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.PARSE_ERROR;
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_METHOD_HEADER;
 import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_PROTOCOL_VERSION_HEADER;
 import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_SESSION_ID_HEADER;
 import static io.openliberty.mcp.internal.test.exception.ExceptionAssertions.assertThrows;
@@ -40,6 +41,7 @@ import static org.junit.Assert.assertTrue;
 import static org.skyscreamer.jsonassert.JSONCompareMode.STRICT;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,7 @@ import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 import io.openliberty.mcp.internal.testutils.MockMcpConfig;
 import io.openliberty.mcp.internal.testutils.TestUtils;
+import jakarta.json.Json;
 import jakarta.json.bind.Jsonb;
 
 public class McpOperationRequestParserTest {
@@ -125,6 +128,17 @@ public class McpOperationRequestParserTest {
         var request = new MockHttpServletRequest(json);
         request.addHeader(ACCEPT, ACCEPT_VALUE);
         request.addHeader(MCP_PROTOCOL_VERSION_HEADER, version.getVersion());
+        if (version == V_2026_07_28) {
+            try (var r = Json.createReader(new StringReader(json))) {
+                var obj = r.readObject();
+                if (obj.containsKey("method")) {
+                    request.addHeader(MCP_METHOD_HEADER, obj.getString("method"));
+                }
+            } catch (Exception e) {
+                // If the payload is malformed or not a JSON object (e.g., in negative tests),
+                // ignore so the raw request is passed to the parser under test to verify its error handling.
+            }
+        }
         return request;
     }
 
@@ -1044,6 +1058,9 @@ public class McpOperationRequestParserTest {
         var req = new MockHttpServletRequest(json);
         req.addHeader(ACCEPT, ACCEPT_VALUE);
         req.addHeader(MCP_PROTOCOL_VERSION_HEADER, protocolVersion);
+        if (V_2026_07_28.getVersion().equals(protocolVersion)) {
+            req.addHeader(MCP_METHOD_HEADER, method);
+        }
         return req;
     }
 
@@ -1153,6 +1170,31 @@ public class McpOperationRequestParserTest {
         var request = parser.parse(parser.preParse(req));
         assertEquals("method", INITIALIZE, request.method());
         assertEquals("protocolVersion", V_2025_03_26, request.protocolVersion());
+    }
+
+    @Test
+    public void testParseInitializeWithMismatchedMethodHeader() throws Exception {
+        var req = new MockHttpServletRequest("""
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "5",
+                            "method": "initialize",
+                            "params": {
+                                "protocolVersion": "2025-11-25",
+                                "capabilities": {},
+                                "clientInfo": {
+                                    "name": "testClient",
+                                    "version": "0.1"
+                                }
+                            }
+                        }
+                        """);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        assertThrows(() -> parser.parse(parser.preParse(req)),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.HEADER_MISMATCH)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
     }
 
     @Test
@@ -1394,6 +1436,65 @@ public class McpOperationRequestParserTest {
 
         assertEquals("capabilities", Map.of("sampling", Map.of()), request.clientCapabilities());
         assertThrows(() -> request.clientCapabilities().put("extra", true), exception().ofType(UnsupportedOperationException.class));
+    }
+
+    @Test
+    public void testParseMissingMcpMethodHeaderFor20260728() throws IOException {
+        String json = toolCallWithMeta("""
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """);
+        betaProperty.set(true);
+        var req = new MockHttpServletRequest(json);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        // Do not add MCP_METHOD_HEADER
+
+        assertThrows(() -> parser.parse(parser.preParse(req)),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.HEADER_MISMATCH))));
+    }
+
+    @Test
+    public void testParseMismatchedMcpMethodHeaderFor20260728() throws IOException {
+        String json = toolCallWithMeta("""
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                        """);
+        betaProperty.set(true);
+        var req = new MockHttpServletRequest(json);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "resources/read");
+
+        assertThrows(() -> parser.parse(parser.preParse(req)),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.HEADER_MISMATCH))));
+    }
+
+    @Test
+    public void testParseMismatchedMcpMethodHeaderForOlderProtocolVersion() throws IOException {
+        String json = """
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "5",
+                            "method": "tools/call",
+                            "params": {
+                                "name": "echo",
+                                "arguments": {
+                                    "value": "hello"
+                                }
+                            }
+                        }
+                        """;
+        var req = new MockHttpServletRequest(json);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2025_11_25.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "resources/read");
+
+        assertThrows(() -> parser.parse(parser.preParse(req)),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.HEADER_MISMATCH))));
     }
 
     @Test
