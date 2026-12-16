@@ -81,6 +81,9 @@ public class ClassLoaderConfigHelper {
 
     private static final EnumSet<ApiType> DEFAULT_API_TYPES = EnumSet.of(SPEC, IBMAPI, API, STABLE);
 
+    /** Set by the configuration runtime for classProviderRef values that could not be resolved. */
+    static final String UNRESOLVED_CLASS_PROVIDER_REF = "classProviderRef.unresolved";
+
     private final List<String> overrideLibraries;
     private final List<String> sharedLibraries;
     private final List<String> commonLibraries;
@@ -243,6 +246,21 @@ public class ClassLoaderConfigHelper {
         return isDelegateLast;
     }
 
+    /**
+     * A classProviderRef is dropped by the configuration runtime when the metatype of the referenced resource adapter
+     * is not registered because no connector feature is enabled. The unresolved values are passed along in
+     * a separate property so that the user can be told that the class provider will not be used.
+     */
+    private void warnAboutUnresolvedClassProviders(ClassLoaderConfiguration config) {
+        Object unresolved = classLoaderConfigProps.get(UNRESOLVED_CLASS_PROVIDER_REF);
+        if (unresolved instanceof String[]) {
+            for (String providerId : (String[]) unresolved) {
+                if (tc.isWarningEnabled())
+                    Tr.warning(tc, "cls.provider.missing", config.getId().getId(), providerId);
+            }
+        }
+    }
+
     public ClassLoader createTopLevelClassLoader(List<Container> classPath,
                                                  GatewayConfiguration gwConfig,
                                                  ClassLoaderConfiguration config,
@@ -260,6 +278,7 @@ public class ClassLoaderConfigHelper {
         // gateway class loader as its parent, according to the supplied gateway configuration.
         gwConfig.setApiTypeVisibility(apiTypes);
         if (classLoaderConfigProps != null) {
+            warnAboutUnresolvedClassProviders(config);
             // if there is some <classloader> config, we need to read it out of the helper into the gateway and classloader configuration objects
             if (!overrideLibraries.isEmpty()) {
                 try {

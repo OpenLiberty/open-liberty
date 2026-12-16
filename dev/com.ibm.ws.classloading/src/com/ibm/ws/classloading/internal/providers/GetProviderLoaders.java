@@ -68,7 +68,7 @@ public class GetProviderLoaders implements Retriever<String, Providers.LoaderInf
                         this.close(); // my work here is done
                     } catch (ElementNotReadyException butKeepOnListening) {
                         if (tc.isDebugEnabled())
-                            Tr.debug(tc, methodName + "failed to retrieve element but will keep trying. Exception was " + butKeepOnListening);
+                            Tr.debug(tc, methodName + "failed to retrieve element for provider " + providerId + " for class loader " + id + " but will keep trying. Exception was " + butKeepOnListening);
                     } catch (ElementNotValidException soStopListening) {
                         slot.delete();
                         this.close(); // my work here is done
@@ -104,7 +104,7 @@ public class GetProviderLoaders implements Retriever<String, Providers.LoaderInf
 
         if (refs.isEmpty()) {
             if (tc.isDebugEnabled())
-                Tr.debug(tc, methodName + "Could not find provider with id=" + pid);
+                Tr.debug(tc, methodName + "Could not find provider with id=" + pid + " for class loader=" + id);
             throw new ElementNotReadyException("No ClassProvider available with id= " + pid);
         }
 

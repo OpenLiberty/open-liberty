@@ -62,6 +62,21 @@ class ConfigEvaluator {
 
     private static final String ALL_PIDS = "*";
 
+    /**
+     * The classloader element's classProviderRef attribute is dropped when the metatype of the referenced
+     * resource adapter is not registered (i.e. no connector feature is enabled). To let the class loading
+     * service tell the user, the unresolved values are kept in this additional property of the classloader
+     * element's configuration.
+     *
+     * These names are deliberately coupled to the class loading service: CLASSLOADER_PID and CLASS_PROVIDER_REF
+     * must match com.ibm.ws.classloading's classloader metatype, and UNRESOLVED_CLASS_PROVIDER_REF must match
+     * ClassLoaderConfigHelper.UNRESOLVED_CLASS_PROVIDER_REF. Only that one attribute is recorded, so that no other
+     * configuration is affected.
+     */
+    static final String CLASSLOADER_PID = "com.ibm.ws.classloading.classloader";
+    static final String CLASS_PROVIDER_REF = "classProviderRef";
+    static final String UNRESOLVED_CLASS_PROVIDER_REF = CLASS_PROVIDER_REF + ".unresolved";
+
     private final ConfigRetriever configRetriever;
     private final MetaTypeRegistry metatypeRegistry;
     private final ServerXMLConfiguration serverXMLConfig;
@@ -1288,6 +1303,26 @@ class ConfigEvaluator {
         return configRetriever.getPid(configId);
     }
 
+    /**
+     * Keep the value of a classloader element's classProviderRef that could not be resolved because the
+     * referenced metatype is not registered, so that it can be reported by the class loading service.
+     */
+    private void recordUnresolvedClassProviderRef(String id, ExtendedAttributeDefinition attrDef, EvaluationContext context) {
+        RegistryEntry entry = context.getEvaluationResult().getRegistryEntry();
+        if (entry == null || !CLASSLOADER_PID.equals(entry.getPid()) || !CLASS_PROVIDER_REF.equals(attrDef.getID())) {
+            return;
+        }
+        Object existing = context.getProperties().get(UNRESOLVED_CLASS_PROVIDER_REF);
+        List<String> ids = new ArrayList<String>();
+        if (existing instanceof String[]) {
+            ids.addAll(Arrays.asList((String[]) existing));
+        }
+        if (!ids.contains(id)) {
+            ids.add(id);
+        }
+        context.setProperty(UNRESOLVED_CLASS_PROVIDER_REF, ids.toArray(new String[ids.size()]));
+    }
+
     // This method evaluates references that come from reference attributes (eg, privateLibraryRef="myLib"), not nested
     // elements.
     private String evaluateReference(String id, ExtendedAttributeDefinition attrDef, EvaluationContext context) throws ConfigEvaluatorException {
@@ -1296,6 +1331,10 @@ class ConfigEvaluator {
             String referencePid = attrDef.getReferencePid();
             if (metatypeRegistry.getRegistryEntry(referencePid) == null) {
                 //We don't know about this reference pid.  If it shows up later, we will reprocess this configuration
+                if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                    Tr.debug(tc, "Cannot resolve value [" + id + "] of reference attribute [" + attrDef.getID() + "]: metatype for [" + referencePid + "] is not registered");
+                }
+                recordUnresolvedClassProviderRef(id, attrDef, context);
                 return null;
             }
             ConfigID referenceId = new ConfigID(referencePid, id);

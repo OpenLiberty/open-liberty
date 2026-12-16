@@ -127,10 +127,22 @@ public class Providers {
 
         checkBundleContext();
 
+        final String ownerId = config.getId().getId();
+        Logger providerLogger = new Logger() {
+            @Override
+            public void logTimeoutEvent(BlockingList<?, ?> list) {
+                if (tc.isWarningEnabled()) {
+                    for (Object id : list.getUnmatchedKeys()) {
+                        Tr.warning(tc, "cls.provider.missing", ownerId, id);
+                    }
+                }
+            }
+        };
+
         // this list will try to retrieve the providers on demand
         // and it will block until they are available
-        GetProviderLoaders getProviderLoaders = new GetProviderLoaders(config.getId().getId(), gwApis);
-        return BlockingListMaker.defineList().waitFor(10, SECONDS).fetchElements(getProviderLoaders).listenForElements(getProviderLoaders).log(LOGGER).useKeys(providerIds).make();
+        GetProviderLoaders getProviderLoaders = new GetProviderLoaders(ownerId, gwApis);
+        return BlockingListMaker.defineList().waitFor(10, SECONDS).fetchElements(getProviderLoaders).listenForElements(getProviderLoaders).log(providerLogger).useKeys(providerIds).make();
     }
 
     @SuppressWarnings("unchecked")
