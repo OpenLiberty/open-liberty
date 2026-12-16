@@ -2639,6 +2639,7 @@ public class H2StreamProcessor {
                         Tr.debug(tc, "attemptFrameWrite: stream: " + myID + " pending writes found: " + pendingWriteQueue.size() + ", or window limit exceeded. Deferring write");
                     }
                     deferDataWrite(data);
+                     // Wake the retry in case it already finished and exited before this frame was queued
                     flushDataWaitingForWindowUpdate();
                     return WriteResult.DEFERRED;
                 }
