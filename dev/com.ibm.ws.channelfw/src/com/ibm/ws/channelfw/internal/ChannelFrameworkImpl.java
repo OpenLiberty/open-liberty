@@ -298,11 +298,12 @@ public class ChannelFrameworkImpl implements ChannelFramework, FFDCSelfIntrospec
         }
         try {
             long num = MetatypeUtils.parseLong(PROPERTY_CONFIG_ALIAS, PROPERTY_CHAIN_QUIESCETIMEOUT, value, chainQuiesceTimeout);
-            if (0 < num) {
+            // A value of 0 is allowed and means chains are not quiesced
+            if (0 <= num) {
                 this.chainQuiesceTimeout = num;
             } else {
                 if (TraceComponent.isAnyTracingEnabled() && tc.isEventEnabled()) {
-                    Tr.event(tc, "Timeout is too low");
+                    Tr.event(tc, "Timeout is negative");
                 }
             }
         } catch (NumberFormatException nfe) {

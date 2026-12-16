@@ -742,15 +742,39 @@ public class XMLConfigParserTest {
     }
 
     @Test
-    public void testQuiesceTimeoutBelowMinimum() throws Exception {
+    public void testQuiesceTimeoutBelowRecommended() throws Exception {
         changeLocationSettings("default");
 
-        // Parse server.xml with quiesceTimeout below minimum
+        // Parse server.xml with quiesceTimeout below 30 seconds but above the minimum of 0
         ServerConfiguration config = configParser.parseServerConfiguration(new StringReader("<server quiesceTimeout=\"15\"><foo bar=\"test\"/></server>"));
 
-        // Verify warning is issued
-        assertTrue("A warning should be issued for quiesceTimeout below minimum", outputMgr.checkForMessages("CWWKG0111W.*"));
-        // Verify parser set value to 30 (default) due to below minimum value
+        // Value is honored
+        assertEquals(15000, config.getQuiesceTimeoutMillis());
+        // Short timeout info message is issued, but not the invalid value warning
+        assertTrue("An info message should be issued for quiesceTimeout less than 30 seconds", outputMgr.checkForMessages("CWWKG0112I.*"));
+        assertTrue("No invalid value warning should be issued", !outputMgr.checkForMessages("CWWKG0111W.*"));
+    }
+
+    @Test
+    public void testQuiesceTimeoutZero() throws Exception {
+        changeLocationSettings("default");
+
+        // Parse server.xml with quiesceTimeout of 0 (the server does not wait for in-flight work)
+        ServerConfiguration config = configParser.parseServerConfiguration(new StringReader("<server quiesceTimeout=\"0\"><foo bar=\"test\"/></server>"));
+
+        assertEquals(0, config.getQuiesceTimeoutMillis());
+        assertTrue("An info message should be issued for quiesceTimeout less than 30 seconds", outputMgr.checkForMessages("CWWKG0112I.*"));
+        assertTrue("No invalid value warning should be issued", !outputMgr.checkForMessages("CWWKG0111W.*"));
+    }
+
+    @Test
+    public void testQuiesceTimeoutNegative() throws Exception {
+        changeLocationSettings("default");
+
+        // Parse server.xml with a negative quiesceTimeout, which is below the minimum of 0
+        ServerConfiguration config = configParser.parseServerConfiguration(new StringReader("<server quiesceTimeout=\"-5\"><foo bar=\"test\"/></server>"));
+
+        assertTrue("A warning should be issued for negative quiesceTimeout", outputMgr.checkForMessages("CWWKG0111W.*"));
         assertEquals(30000, config.getQuiesceTimeoutMillis());
     }
 
