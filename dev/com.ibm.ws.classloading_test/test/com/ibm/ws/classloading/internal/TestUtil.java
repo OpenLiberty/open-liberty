@@ -123,6 +123,11 @@ final class TestUtil {
                 // mainBundle.adapt(FrameworkWiring.class) should return frameworkWiring
                 allowing(mainBundle).adapt(FrameworkWiring.class);
                 will(returnValue(frameworkWiring));
+                // activate() scans installed bundles for native code and may cache the result
+                allowing(myBundleContext).getBundles();
+                will(returnValue(new Bundle[0]));
+                allowing(myBundleContext).getDataFile(with(any(String.class)));
+                will(returnValue(new File(System.getProperty("java.io.tmpdir"), "native.access.cache.test")));
                 // bundleContext.installBundle(String, InputStream) should return gatewayBundle
                 allowing(myBundleContext).installBundle(with(any(String.class)), with(any(InputStream.class)));
                 will(returnValue(gatewayBundle));

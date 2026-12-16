@@ -1,0 +1,36 @@
+#*******************************************************************************
+# Copyright (c) 2026 IBM Corporation and others.
+# All rights reserved. This program and the accompanying materials
+# are made available under the terms of the Eclipse Public License 2.0
+# which accompanies this distribution, and is available at
+# http://www.eclipse.org/legal/epl-2.0/
+#
+# SPDX-License-Identifier: EPL-2.0
+#
+# Contributors:
+#     IBM Corporation - initial API and implementation
+#*******************************************************************************
+-include= ~../cnf/resources/bnd/bundle.props
+bVersion=1.0
+allow.bundle-version.override=true
+
+Bundle-Name: NativeCodeBundle
+Bundle-SymbolicName: test.bundle.nativecode
+Bundle-Description: Test bundle that declares Bundle-NativeCode for FAT testing
+Bundle-Version: 1.0.0
+
+Private-Package: test.bundle.nativecode
+
+# Include a zero-byte placeholder native library file in the jar.
+# bnd validates that named Bundle-NativeCode paths exist inside the jar, so we
+# include the file via Include-Resource. The file content is irrelevant — the
+# warning fires at resolve time based on the osgi.native wiring requirement,
+# not on successful library load.
+Include-Resource: native/libnativetest.so=test-bundles/nativeCodeBundle/resources/libnativetest.so
+
+# Declare Bundle-NativeCode with a real path entry plus a wildcard fallback.
+# The real path entry (for any OS) creates an osgi.native wiring requirement
+# when Equinox resolves the bundle, which triggers CWWKL0086W.
+Bundle-NativeCode: \
+  native/libnativetest.so,\
+  *

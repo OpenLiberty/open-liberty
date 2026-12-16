@@ -19,13 +19,20 @@ import static org.osgi.service.component.annotations.ReferenceCardinality.MULTIP
 import static org.osgi.service.component.annotations.ReferencePolicy.DYNAMIC;
 import static org.osgi.service.component.annotations.ReferencePolicyOption.GREEDY;
 
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.IllegalClassFormatException;
 import java.lang.instrument.Instrumentation;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
 import java.security.ProtectionDomain;
 import java.util.Collection;
 import java.util.Collections;
@@ -53,6 +60,8 @@ import org.osgi.framework.BundleListener;
 import org.osgi.framework.BundleReference;
 import org.osgi.framework.Constants;
 import org.osgi.framework.ServiceReference;
+import org.osgi.framework.namespace.NativeNamespace;
+import org.osgi.framework.wiring.BundleWiring;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -112,6 +121,8 @@ public class ClassLoadingServiceImpl implements LibertyClassLoadingService<Liber
 
     private static final int TCCL_LOCK_WAIT = Integer.getInteger("com.ibm.ws.classloading.tcclLockWaitTimeMillis", 15000);
     static final String REFERENCE_GENERATORS = "generators";
+    private static final String NATIVE_ACCESS_CACHE = "native.access.cache";
+    private static final int NATIVE_ACCESS_CACHE_VERSION = 1;
 
     private static final KeyBasedLockStore<String, ReentrantLock> tcclLockStore = new KeyBasedLockStore<>(new Function<String, ReentrantLock>() {
         @Override
@@ -139,6 +150,7 @@ public class ClassLoadingServiceImpl implements LibertyClassLoadingService<Liber
                         }
                     }
                 }
+                checkBundleNativeAccess(event.getBundle());
             }
         }
     };;
@@ -224,6 +236,84 @@ public class ClassLoadingServiceImpl implements LibertyClassLoadingService<Liber
         Bundle systemBundle = this.bundleContext.getBundle(Constants.SYSTEM_BUNDLE_LOCATION);
         BundleContext systemContext = systemBundle.getBundleContext();
         systemContext.addBundleListener(listener);
+        // Bundles resolved before this component activated never reach the listener,
+        // so check them here. Skipped when native access is enabled (result is cached).
+        if (!NativeLibraryAccessChecker.isNativeAccessEnabled()) {
+            checkInstalledBundlesForNativeAccess();
+        }
+    }
+
+    /**
+     * Checks every installed bundle, skipping those a previous start found to have
+     * no native code and that have not been installed or updated since (same
+     * {@link Bundle#getLastModified()}). The bundles with no native code are saved
+     * in a cache file so the next start can skip them.
+     */
+    private void checkInstalledBundlesForNativeAccess() {
+        File cacheFile = this.bundleContext.getDataFile(NATIVE_ACCESS_CACHE);
+        Map<Long, Long> previous = readNativeAccessCache(cacheFile);
+        Map<Long, Long> current = new HashMap<Long, Long>();
+        for (Bundle b : this.bundleContext.getBundles()) {
+            Long lastModified = previous.get(b.getBundleId());
+            if ((lastModified != null && lastModified == b.getLastModified()) || checkBundleNativeAccess(b)) {
+                current.put(b.getBundleId(), b.getLastModified());
+            }
+        }
+        if (cacheFile != null && !current.equals(previous)) {
+            try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(cacheFile)))) {
+                out.writeInt(NATIVE_ACCESS_CACHE_VERSION);
+                out.writeInt(current.size());
+                for (Entry<Long, Long> e : current.entrySet()) {
+                    out.writeLong(e.getKey());
+                    out.writeLong(e.getValue());
+                }
+            } catch (IOException e) {
+                // auto FFDC is fine here; the cache is only an optimization
+            }
+        }
+    }
+
+    /** @return bundle id to last modified, for bundles found to have no native code; empty if unreadable. */
+    @FFDCIgnore(IOException.class)
+    private Map<Long, Long> readNativeAccessCache(File cacheFile) {
+        Map<Long, Long> result = new HashMap<Long, Long>();
+        if (cacheFile != null && cacheFile.isFile()) {
+            try {
+                DataInputStream in = new DataInputStream(new ByteArrayInputStream(Files.readAllBytes(cacheFile.toPath())));
+                if (in.readInt() == NATIVE_ACCESS_CACHE_VERSION) {
+                    for (int i = in.readInt(); i > 0; i--) {
+                        result.put(in.readLong(), in.readLong());
+                    }
+                }
+            } catch (IOException e) {
+                // a bad cache is expected to be possible; ignore it and check every bundle
+                result.clear();
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Logs CWWKL0086W if the bundle declares Bundle-NativeCode (an osgi.native
+     * requirement) and native access is not enabled for classpath code.
+     *
+     * @return true if the bundle is resolved and has no native code requirement
+     */
+    private boolean checkBundleNativeAccess(Bundle bundle) {
+        if (NativeLibraryAccessChecker.isNativeAccessEnabled()) {
+            return false;
+        }
+        BundleWiring wiring = bundle.adapt(BundleWiring.class);
+        if (wiring == null) {
+            return false;
+        }
+        if (wiring.getRequirements(NativeNamespace.NATIVE_NAMESPACE).isEmpty()) {
+            return true;
+        }
+        Tr.warning(tc, "cls.native.access.not.enabled.bundle",
+                   bundle.getSymbolicName(),
+                   bundle.getVersion());
+        return false;
     }
 
     @Deactivate

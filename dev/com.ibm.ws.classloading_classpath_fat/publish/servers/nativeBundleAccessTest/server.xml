@@ -1,0 +1,16 @@
+<server>
+    <featureManager>
+        <feature>servlet-4.0</feature>
+        <feature>componenttest-1.0</feature>
+        <feature>usr:nativeCodeBundle-1.0</feature>
+    </featureManager>
+
+    <include location="../fatTestPorts.xml"/>
+
+    <!--
+        The nativeCodeBundle user feature is installed by the FAT test BeforeClass
+        before the server starts. Its Bundle-NativeCode declaration causes Equinox
+        to create an osgi.native wiring requirement, which ClassLoadingServiceImpl
+        detects on RESOLVED and logs CWWKL0086W when native access is not enabled.
+    -->
+</server>
