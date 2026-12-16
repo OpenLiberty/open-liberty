@@ -16,12 +16,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringWriter;
+import java.lang.reflect.Method;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.ibm.ws.concurrent.persistent.db.Property;
+import com.ibm.ws.concurrent.persistent.db.Task;
 import com.ibm.wsspi.persistence.InMemoryMappingFile;
 import com.ibm.wsspi.persistence.PersistenceServiceUnit;
 
@@ -32,6 +36,8 @@ import io.openliberty.persistence.service.hibernate.fat.consumer.internal.model.
 import io.openliberty.persistence.service.hibernate.fat.consumer.internal.model.UnannotatedItem;
 import io.openliberty.persistence.service.hibernate.fat.persistence.test.DataPathConsumer;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.TypedQuery;
 
 /**
  * Operations on the unit that {@link DataPathService} created from a DatabaseStore.
@@ -221,6 +227,138 @@ public class DataPathConsumerImpl implements DataPathConsumer {
         } finally {
             other.close();
         }
+    }
+
+    @Override
+    public String generatePersistentExecutorDDL() {
+        StringWriter out = new StringWriter();
+        service.getPersistentExecutorUnit().generateDDL(out);
+        return out.toString();
+    }
+
+    @Override
+    public long insertTask(int payloadSize) {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        try {
+            Task task = new Task();
+            task.RESLT = payload(payloadSize);
+            task.TASKB = payload(payloadSize);
+            task.TASKINFO = payload(payloadSize);
+            task.TRIG = payload(payloadSize);
+            em.persist(task);
+            em.flush();
+            return task.ID;
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public int findTaskInfoSize(long id) {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        try {
+            Task task = em.find(Task.class, id);
+            return task == null ? -1 : task.TASKINFO.length;
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public int findTaskResultSize(long id) {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        try {
+            Task task = em.find(Task.class, id);
+            return task == null ? -1 : task.RESLT == null ? 0 : task.RESLT.length;
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public int updateTaskResultWithStatement(long id, int newSize) throws Exception {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        try {
+            // Jakarta Persistence 4.0 removed EntityManager.createQuery(String) and added
+            // createStatement(String), so it is called reflectively as the Persistent
+            // Executor does, because this class is compiled against the older API.
+            Method createStatement = EntityManager.class.getMethod("createStatement", String.class);
+            Query statement = (Query) createStatement.invoke(em, "UPDATE Task t SET t.RESLT=:r WHERE t.ID=:i");
+            statement.setParameter("r", payload(newSize));
+            statement.setParameter("i", id);
+            return statement.executeUpdate();
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public String insertProperty(String id, String value) {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        String where = "persist";
+        try {
+            em.persist(new Property(id, value));
+            where = "flush";
+            em.flush();
+            return "none";
+        } catch (RuntimeException x) {
+            StringBuilder s = new StringBuilder(x.getClass().getName()).append(" thrown by ").append(where);
+            for (Throwable cause = x.getCause(); cause != null; cause = cause.getCause()) {
+                s.append(" <- ").append(cause.getClass().getName());
+                if (cause instanceof SQLException)
+                    s.append(" SQLState=").append(((SQLException) cause).getSQLState());
+            }
+            return s.toString();
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public String findProperty(String id) {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        try {
+            Property property = em.find(Property.class, id);
+            return property == null ? null : property.VAL;
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public int queryTimeoutAfterHint(String hintName, int value) throws Exception {
+        EntityManager em = service.getPersistentExecutorUnit().createEntityManager();
+        try {
+            TypedQuery<Long> query = em.createQuery("SELECT t.ID FROM Task t WHERE t.ID=:i", Long.class);
+            query.setHint(hintName, value);
+            // Query.getTimeout is new in Jakarta Persistence 3.2 and this class is compiled
+            // against an older API, so it is called reflectively.
+            Object timeout = Query.class.getMethod("getTimeout").invoke(query);
+            return timeout == null ? -1 : ((Number) timeout).intValue();
+        } finally {
+            em.close();
+        }
+    }
+
+    @Override
+    public String flushOutsideTransaction(long id, String name) {
+        EntityManager em = pu.createEntityManager();
+        try {
+            em.persist(new AnnotatedItem(id, name));
+            em.flush();
+            return "none";
+        } catch (RuntimeException x) {
+            return x.getClass().getName() + ": " + x.getMessage();
+        } finally {
+            em.close();
+        }
+    }
+
+    private static byte[] payload(int size) {
+        byte[] bytes = new byte[size];
+        for (int i = 0; i < size; i++)
+            bytes[i] = (byte) i;
+        return bytes;
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

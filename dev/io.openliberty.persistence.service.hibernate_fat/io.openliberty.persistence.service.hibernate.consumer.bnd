@@ -21,6 +21,7 @@ Export-Package: \
   io.openliberty.persistence.service.hibernate.fat.persistence.test;version=1.0
 
 Private-Package: \
+  com.ibm.ws.concurrent.persistent.db,\
   io.openliberty.persistence.service.hibernate.fat.consumer,\
   io.openliberty.persistence.service.hibernate.fat.consumer.internal.model
 

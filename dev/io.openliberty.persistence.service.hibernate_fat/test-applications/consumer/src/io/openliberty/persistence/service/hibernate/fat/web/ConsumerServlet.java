@@ -303,4 +303,127 @@ public class ConsumerServlet extends FATServlet {
     public void testDataPathGeneratedEntitiesPropertyDoesNotBreakUnit() throws Exception {
         dataPath.createUnitWithGeneratedEntityResource();
     }
+
+    /**
+     * Hibernate maps an unannotated byte[] to VARBINARY(255), but the Persistent Executor
+     * stores serialized data that is larger. The service widens the byte[] columns of an
+     * entity named like the Persistent Executor's task, so the DDL must not contain that
+     * default and a payload larger than 255 bytes must round-trip.
+     */
+    @Test
+    public void testPersistentExecutorTaskBinaryColumnsAreWide() throws Exception {
+        String ddl = dataPath.generatePersistentExecutorDDL().toUpperCase();
+        if (ddl.contains("VARBINARY(255)"))
+            throw new Exception("Binary columns were left at the default length of 255 in DDL:\n" + ddl);
+
+        ut.begin();
+        long id = dataPath.insertTask(5000);
+        ut.commit();
+
+        int info = dataPath.findTaskInfoSize(id);
+        if (info != 5000)
+            throw new Exception("Expected 5000 bytes of TASKINFO but got " + info);
+    }
+
+    /**
+     * Jakarta Persistence 4.0 replaced EntityManager.createQuery(String) with
+     * createStatement(String) for JPQL UPDATE and DELETE. The Persistent Executor calls it
+     * reflectively on Persistence 4.0, so verify the service's EntityManager supports it.
+     */
+    @Test
+    public void testPersistentExecutorUpdateByCreateStatement() throws Exception {
+        ut.begin();
+        long id = dataPath.insertTask(300);
+        ut.commit();
+
+        ut.begin();
+        int updated = dataPath.updateTaskResultWithStatement(id, 700);
+        ut.commit();
+        if (updated != 1)
+            throw new Exception("Expected 1 row updated but got " + updated);
+
+        int size = dataPath.findTaskResultSize(id);
+        if (size != 700)
+            throw new Exception("Expected 700 bytes of RESLT after update but got " + size);
+    }
+
+    /**
+     * The Persistent Executor treats an exception from persisting a property that already
+     * exists as "property exists". The provider must report that as an EntityExistsException
+     * or as a PersistenceException caused by an integrity constraint violation (SQL state 23).
+     */
+    @Test
+    public void testPersistentExecutorDuplicatePropertyException() throws Exception {
+        ut.begin();
+        String first = dataPath.insertProperty("dupKey", "v1");
+        ut.commit();
+        if (!"none".equals(first))
+            throw new Exception("First insert should succeed but got " + first);
+
+        ut.begin();
+        String second = dataPath.insertProperty("dupKey", "v2");
+        ut.rollback();
+
+        boolean entityExists = second.startsWith("jakarta.persistence.EntityExistsException");
+        boolean constraint = second.startsWith("jakarta.persistence.PersistenceException") && second.contains("SQLState=23");
+        if (!entityExists && !constraint)
+            throw new Exception("Unexpected result for duplicate key: " + second);
+        System.out.println("Duplicate key reported as: " + second);
+    }
+
+    /**
+     * After the Persistent Executor's insert of an existing property fails, the same unit
+     * must keep working: a new property can be inserted and the existing one is unchanged.
+     */
+    @Test
+    public void testPersistentExecutorUnitUsableAfterFailedFlush() throws Exception {
+        ut.begin();
+        String first = dataPath.insertProperty("usableKey", "v1");
+        ut.commit();
+        if (!"none".equals(first))
+            throw new Exception("First insert should succeed but got " + first);
+
+        ut.begin();
+        String duplicate = dataPath.insertProperty("usableKey", "v2");
+        ut.rollback();
+        if ("none".equals(duplicate))
+            throw new Exception("Duplicate insert should have failed");
+
+        ut.begin();
+        String other = dataPath.insertProperty("usableOtherKey", "v3");
+        ut.commit();
+        if (!"none".equals(other))
+            throw new Exception("Insert after the failed flush should succeed but got " + other);
+
+        String value = dataPath.findProperty("usableKey");
+        if (!"v1".equals(value))
+            throw new Exception("Existing property should be unchanged but is " + value);
+        value = dataPath.findProperty("usableOtherKey");
+        if (!"v3".equals(value))
+            throw new Exception("New property should be found but is " + value);
+    }
+
+    /**
+     * The Persistent Executor sets a query timeout hint so that databases without a lock
+     * timeout do not wait for a row that another member holds. It uses the hint name from
+     * the Jakarta Persistence package. The provider must apply it, in milliseconds.
+     */
+    @Test
+    public void testPersistentExecutorQueryTimeoutHintIsApplied() throws Exception {
+        int timeout = dataPath.queryTimeoutAfterHint("jakarta.persistence.query.timeout", 3000);
+        if (timeout != 3000)
+            throw new Exception("Expected a query timeout of 3000 ms but got " + timeout);
+    }
+
+    /**
+     * Jakarta Data's stateful repositories can flush when no transaction is active. Hibernate
+     * rejects that unless hibernate.allow_update_outside_transaction is set, which the
+     * persistence service sets for units created the way Jakarta Data creates them.
+     */
+    @Test
+    public void testDataPathFlushOutsideTransaction() throws Exception {
+        String result = dataPath.flushOutsideTransaction(60L, "outsideTran");
+        if (!"none".equals(result))
+            throw new Exception("Flush with no active transaction failed: " + result);
+    }
 }

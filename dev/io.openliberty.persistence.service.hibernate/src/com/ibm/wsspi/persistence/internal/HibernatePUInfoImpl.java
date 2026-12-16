@@ -119,9 +119,9 @@ public final class HibernatePUInfoImpl implements PersistenceUnitInfo {
         // Disable bytecode enhancement — Liberty's internal entities use static weaving.
         // ByteBuddy SPI discovery is suppressed via LibertyClassLoaderService; these
         // properties additionally ensure no enhancement is attempted at the field level.
-        _props.put("hibernate.enhancer.enableLazyInitialization", "false");
-        _props.put("hibernate.enhancer.enableDirtyTracking", "false");
-        _props.put("hibernate.enhancer.enableAssociationManagement", "false");
+        //_props.put("hibernate.enhancer.enableLazyInitialization", "false");
+        //_props.put("hibernate.enhancer.enableDirtyTracking", "false");
+        //_props.put("hibernate.enhancer.enableAssociationManagement", "false");
 
         // Hibernate 8 generates property accessor classes into the entity's classloader by
         // default. Entity classloaders in Liberty (consumer bundles, applications) cannot see

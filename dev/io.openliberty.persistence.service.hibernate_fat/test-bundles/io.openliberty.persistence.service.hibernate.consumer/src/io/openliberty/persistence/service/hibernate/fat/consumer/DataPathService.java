@@ -23,6 +23,8 @@ import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 
+import com.ibm.ws.concurrent.persistent.db.Property;
+import com.ibm.ws.concurrent.persistent.db.Task;
 import com.ibm.ws.kernel.feature.ServerStarted;
 import com.ibm.wsspi.persistence.DatabaseStore;
 import com.ibm.wsspi.persistence.PersistenceServiceUnit;
@@ -69,16 +71,29 @@ public class DataPathService implements ResourceFactory {
 
     private DatabaseStore databaseStore;
     private PersistenceServiceUnit pu;
+    private PersistenceServiceUnit persistentExecutorPU;
 
     @Activate
     public void activate(ComponentContext cc, Map<String, Object> properties) throws Exception {
         pu = createUnit(null);
+        // The service recognizes the Persistent Executor by the package of the first
+        // entity class, and then maps and names the tables the way that component expects.
+        persistentExecutorPU = databaseStore.createPersistenceServiceUnit(DataPathService.class.getClassLoader(),
+                                                                          new HashMap<String, Object>(),
+                                                                          Property.class.getName(),
+                                                                          Task.class.getName());
     }
 
     @Deactivate
     public void deactivate(ComponentContext cc) {
         if (pu != null)
             pu.close();
+        if (persistentExecutorPU != null)
+            persistentExecutorPU.close();
+    }
+
+    PersistenceServiceUnit getPersistentExecutorUnit() {
+        return persistentExecutorPU;
     }
 
     @Override

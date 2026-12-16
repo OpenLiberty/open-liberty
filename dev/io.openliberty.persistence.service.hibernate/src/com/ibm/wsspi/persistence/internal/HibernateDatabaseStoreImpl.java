@@ -247,6 +247,12 @@ public class HibernateDatabaseStoreImpl implements DatabaseStore {
             if (!"AUTO".equals(strategyConfig)) {
                 puProps.put("io.openliberty.persistence.keyGenerationStrategy", strategyConfig);
             }
+            if (entitySet == SpecialEntitySet.PERSISTENT_EXECUTOR) {
+                InMemoryMappingFile binaryOrm = createPersistentExecutorBinaryOrm(entityClassNames);
+                if (binaryOrm != null) {
+                    inMemoryFiles = List.of(binaryOrm);
+                }
+            }
         } else {
             // NONE path — Jakarta Data or generic entities
             // Data's stateful repositories can flush outside a transaction.
@@ -321,6 +327,41 @@ public class HibernateDatabaseStoreImpl implements DatabaseStore {
         if (trace && tc.isEntryEnabled())
             Tr.exit(this, tc, "createPersistenceServiceUnit", persistenceServiceUnit);
         return persistenceServiceUnit;
+    }
+
+    private static final String PERSISTENT_EXECUTOR_TASK_ENTITY = "com.ibm.ws.concurrent.persistent.db.Task";
+
+    /**
+     * Hibernate maps an unannotated byte[] to VARBINARY(255) whereas EclipseLink
+     * (persistence service 2.0) creates a long binary column. Task stores serialized
+     * data that exceeds 255 bytes, so widen those columns for the Persistent Executor.
+     * The override is applied here, rather than on the Task entity, because that entity
+     * is shared with EE levels that use EclipseLink. Returns null if Task is not included.
+     */
+    private InMemoryMappingFile createPersistentExecutorBinaryOrm(String[] entityClassNames) {
+        if (!Arrays.asList(entityClassNames).contains(PERSISTENT_EXECUTOR_TASK_ENTITY)) {
+            return null;
+        }
+        // A column element replaces the annotation's @Column entirely, so nullable must be repeated.
+        String[][] columns = { { "RESLT", "true" }, { "TASKB", "true" }, { "TASKINFO", "false" }, { "TRIG", "true" } };
+        StringBuilder builder = new StringBuilder();
+        builder.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + EOLN)
+               .append("<entity-mappings xmlns=\"https://jakarta.ee/xml/ns/persistence/orm\"")
+               .append(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"")
+               .append(" xsi:schemaLocation=\"https://jakarta.ee/xml/ns/persistence/orm")
+               .append(" https://jakarta.ee/xml/ns/persistence/orm/orm_3_2.xsd\"")
+               .append(" version=\"3.2\">" + EOLN)
+               .append(" <entity class=" + enquote(PERSISTENT_EXECUTOR_TASK_ENTITY) + ">" + EOLN)
+               .append("  <attributes>" + EOLN);
+        for (String[] column : columns) {
+            builder.append("   <basic name=" + enquote(column[0]) + ">" + EOLN)
+                   .append("    <column length=\"" + Integer.MAX_VALUE + "\" nullable=" + enquote(column[1]) + "/>" + EOLN)
+                   .append("   </basic>" + EOLN);
+        }
+        builder.append("  </attributes>" + EOLN)
+               .append(" </entity>" + EOLN)
+               .append("</entity-mappings>" + EOLN);
+        return new InMemoryMappingFile(builder.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     // ---- ORM XML generation for NONE / Jakarta Data path (JPA 4.0 namespace) ----
