@@ -24,6 +24,8 @@ public class JwkConstants {
 
     public static final String RSA = "RSA";
     public static final String EC = "EC";
+    public static final String AKP = "AKP";
+    public static final String pub = "pub";
     public static final String RS256 = "RS256";
     public static final String HS256 = "HS256";
     public static final String n = "n";

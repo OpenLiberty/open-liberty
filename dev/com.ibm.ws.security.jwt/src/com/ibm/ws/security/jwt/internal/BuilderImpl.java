@@ -505,13 +505,15 @@ public class BuilderImpl implements Builder {
     }
 
     boolean isValidAlgorithmForJavaSecurityKey(String algorithm) {
-        return (KeyAlgorithmChecker.isRSAlgorithm(algorithm) || KeyAlgorithmChecker.isESAlgorithm(algorithm));
+        return (KeyAlgorithmChecker.isRSAlgorithm(algorithm) || KeyAlgorithmChecker.isESAlgorithm(algorithm) || KeyAlgorithmChecker.isMlDsaAlgorithm(algorithm));
     }
 
     String getValidAlgorithmListForJavaSecurityKey() {
         return Constants.SIGNATURE_ALG_RS256 + ", " + Constants.SIGNATURE_ALG_RS384 + ", "
                 + Constants.SIGNATURE_ALG_RS512 + ", " + Constants.SIGNATURE_ALG_ES256 + ", "
-                + Constants.SIGNATURE_ALG_ES384 + ", " + Constants.SIGNATURE_ALG_ES512;
+                + Constants.SIGNATURE_ALG_ES384 + ", " + Constants.SIGNATURE_ALG_ES512 + ", "
+                + Constants.SIGNATURE_ALG_ML_DSA_44 + ", " + Constants.SIGNATURE_ALG_ML_DSA_65 + ", "
+                + Constants.SIGNATURE_ALG_ML_DSA_87;
     }
 
     boolean isValidKeyType(Key key, String algorithm) {

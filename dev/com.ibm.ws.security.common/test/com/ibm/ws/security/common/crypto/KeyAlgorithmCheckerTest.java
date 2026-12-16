@@ -787,5 +787,43 @@ public class KeyAlgorithmCheckerTest extends CommonTestClass {
         assertFalse("Algorithm [" + algorithm + "] was considered an EC encryption algorithm.", result);
     }
 
+    @Test
+    public void test_isMlDsaAlgorithm_validAlgorithms() {
+        assertTrue(KeyAlgorithmChecker.isMlDsaAlgorithm("ML-DSA-44"));
+        assertTrue(KeyAlgorithmChecker.isMlDsaAlgorithm("ML-DSA-65"));
+        assertTrue(KeyAlgorithmChecker.isMlDsaAlgorithm("ML-DSA-87"));
+    }
+
+    @Test
+    public void test_isMlDsaAlgorithm_invalidAlgorithms() {
+        assertFalse(KeyAlgorithmChecker.isMlDsaAlgorithm(null));
+        assertFalse(KeyAlgorithmChecker.isMlDsaAlgorithm(""));
+        assertFalse(KeyAlgorithmChecker.isMlDsaAlgorithm("RS256"));
+        assertFalse(KeyAlgorithmChecker.isMlDsaAlgorithm("ES256"));
+        assertFalse(KeyAlgorithmChecker.isMlDsaAlgorithm("ML-DSA"));
+        assertFalse(KeyAlgorithmChecker.isMlDsaAlgorithm("ml-dsa-44"));
+    }
+
+    @Test
+    public void test_isPublicKeyValidType_MlDsa() {
+        mockery.checking(new Expectations() {
+            {
+                allowing(publicKey).getAlgorithm();
+                will(returnValue("ML-DSA-44"));
+            }
+        });
+        assertTrue(KeyAlgorithmChecker.isPublicKeyValidType(publicKey, "ML-DSA-44"));
+    }
+
+    @Test
+    public void test_isPrivateKeyValidType_MlDsa() {
+        mockery.checking(new Expectations() {
+            {
+                allowing(privateKey).getAlgorithm();
+                will(returnValue("ML-DSA-65"));
+            }
+        });
+        assertTrue(KeyAlgorithmChecker.isPrivateKeyValidType(privateKey, "ML-DSA-65"));
+    }
 
 }
