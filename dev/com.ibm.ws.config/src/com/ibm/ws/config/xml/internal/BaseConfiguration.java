@@ -42,6 +42,11 @@ class BaseConfiguration {
      */
     public static final long DEFAULT_QUIESCE_TIMEOUT_MILLIS = 30000L;
 
+    /**
+     * Minimum configurable quiesce timeout value in milliseconds. A value of 0 means the server does not wait for in-flight work during quiesce.
+     */
+    public static final long MINIMUM_QUIESCE_TIMEOUT_MILLIS = 0L;
+
     private String description;
     private long quiesceTimeout = DEFAULT_QUIESCE_TIMEOUT_MILLIS;
     
@@ -463,13 +468,12 @@ class BaseConfiguration {
      * Set the quiesce timeout value in milliseconds.
      * This method is called when the user explicitly configures the quiesceTimeout attribute.
      *
-     * @param timeoutMillis The timeout value in milliseconds (must be >= the minimum of 30 seconds).
+     * @param timeoutMillis The timeout value in milliseconds (must be >= the minimum of 0 seconds).
      *                      If less than the minimum, it sets to the default.
      * @return true if the value was set successfully, false if the value was below the minimum
      */
     public boolean setQuiesceTimeoutMillis(long timeoutMillis) {
-        long minTimeout = DEFAULT_QUIESCE_TIMEOUT_MILLIS;
-        if (timeoutMillis < minTimeout) {
+        if (timeoutMillis < MINIMUM_QUIESCE_TIMEOUT_MILLIS) {
             setDefaultQuiesceTimeout();
             return false;
         }

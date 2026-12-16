@@ -331,7 +331,7 @@ public class XMLConfigParser {
      * <p>For <server> element attributes, this code must manually implement:</p>
      * <ul>
      * <li><b>Type conversion</b>: ibm:type="duration(s)" -> manually parse with seconds as default unit</li>
-     * <li><b>Validation</b>: min="30s" -> manually validate in BaseConfiguration.setQuiesceTimeoutMillis()</li>
+     * <li><b>Validation</b>: min="0" -> manually validate in BaseConfiguration.setQuiesceTimeoutMillis()</li>
      * <li><b>Default values</b>: default="30s" -> manually retrieve from metatype in setQuiesceTimeoutFromMetatype()</li>
      * </ul>
      *
@@ -374,6 +374,8 @@ public class XMLConfigParser {
                 boolean isValid = config.setQuiesceTimeoutMillis(timeout);
                 if (!isValid) {
                     Tr.warning(tc, "warn.invalid.quiesce.timeout", quiesceTimeoutValue);
+                } else if (timeout < BaseConfiguration.DEFAULT_QUIESCE_TIMEOUT_MILLIS) {
+                    Tr.info(tc, "info.short.quiesce.timeout", quiesceTimeoutValue);
                 }
             } catch (IllegalArgumentException e) {
                 // Exception during parsing

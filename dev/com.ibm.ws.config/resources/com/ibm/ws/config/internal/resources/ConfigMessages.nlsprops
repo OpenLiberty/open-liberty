@@ -498,10 +498,13 @@ error.config.root.deleted=CWWKG0110E: A configuration update was detected, but t
 error.config.root.deleted.explanation=The server.xml file was deleted. To cause no disruptions to running apps, no configuration changes are made.
 error.config.root.deleted.useraction=Add the server.xml file back to the server.
 
-warn.invalid.quiesce.timeout=CWWKG0111W: The {0} value that is specified for the quiesceTimeout attribute on the server element in the server.xml file is not valid. The value must be a duration of 30 seconds or greater. The server uses the default value of 30 seconds.
-warn.invalid.quiesce.timeout.explanation=The quiesceTimeout attribute specifies the time to wait for the server to quiesce during shutdown. Specify a positive integer followed by a unit of time, such as 30s, 1m, or 1m30s. If you omit a time unit, the server assumes seconds. The value must be at least 30 seconds. Values less than 30 seconds do not provide sufficient time for the server to complete in-flight requests and perform orderly shutdown operations.
-warn.invalid.quiesce.timeout.useraction=In the server.xml file, change the quiesceTimeout attribute on the server element to a duration value of 30 seconds or greater (for example, 30s, 45s, or 1m30s), or remove the attribute to use the default value of 30 seconds.
+warn.invalid.quiesce.timeout=CWWKG0111W: The {0} value that is specified for the quiesceTimeout attribute on the server element in the server.xml file is not valid. The value must be a duration of 0 seconds or greater. The server uses the default value of 30 seconds.
+warn.invalid.quiesce.timeout.explanation=The quiesceTimeout attribute specifies the time to wait for the server to quiesce during shutdown. Specify a non-negative whole number followed by a unit of time, such as 30s, 1m, or 1m30s. If you omit a time unit, the server assumes seconds. The value must be at least 0 seconds.
+warn.invalid.quiesce.timeout.useraction=In the server.xml file, change the quiesceTimeout attribute on the server element to a duration value of 0 seconds or greater (for example, 0, 30s, 45s, or 1m30s), or remove the attribute to use the default value of 30 seconds.
 
+info.short.quiesce.timeout=CWWKG0112I: The quiesceTimeout attribute on the server element in the server.xml file is configured to {0}, which is less than 30 seconds. In-flight requests might not complete, and unexpected exceptions might occur during server shutdown.
+info.short.quiesce.timeout.explanation=The quiesceTimeout attribute specifies the time to wait for the server to quiesce during shutdown. Values less than 30 seconds might not provide sufficient time for the server to complete in-flight requests and perform orderly shutdown operations. A value of 0 means the server does not wait for in-flight work to complete.
+info.short.quiesce.timeout.useraction=No action is required if the configured value is intended. If in-flight requests must complete during shutdown, or if unexpected exceptions occur during shutdown, increase the quiesceTimeout attribute on the server element in the server.xml file to 30 seconds or greater, or remove the attribute to use the default value of 30 seconds.
 
 # Non-TR message
 error.invalidOCDRef=ERROR: Metatype PID [{0}] specifies non-existent object class definition ID [{1}]
