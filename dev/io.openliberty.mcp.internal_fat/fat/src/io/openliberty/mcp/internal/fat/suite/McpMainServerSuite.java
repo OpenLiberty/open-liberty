@@ -66,8 +66,8 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
  * <ol>
  * <li>the outer one (outside {@link ServerLifecycleRule}) starts the server on a normal runtime, and then on a beta
  * runtime ({@code -Dcom.ibm.ws.beta.edition=true}, see {@link BetaRepeatAction}), and</li>
- * <li>the inner one (inside {@link ServerLifecycleRule}) runs the suite with {@link Mcp2025RepeatAction}
- * (protocol version 2025-11-25) and then, only on a beta runtime, with {@link Mcp2026RepeatAction}
+ * <li>the inner one (inside {@link ServerLifecycleRule}) runs the suite with {@link McpProtocolRepeatAction#v2025_11_25()}
+ * (protocol version 2025-11-25) and then, only on a beta runtime, with {@link McpProtocolRepeatAction#v2026_07_28()}
  * (protocol version 2026-07-28), without restarting the server.</li>
  * </ol>
  * This gives: normal + 2025-11-25 (server start 1), beta + 2025-11-25 and beta + 2026-07-28 (server start 2).
@@ -76,8 +76,8 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
  * <ul>
  * <li>{@link BetaRepeatAction#ID}: run only on a normal runtime (skips both beta passes)</li>
  * <li>{@code SkipForRepeat.NO_MODIFICATION}: run only on a beta runtime (both protocol versions)</li>
- * <li>{@link Mcp2026RepeatAction#ID}: do not run with protocol version 2026-07-28</li>
- * <li>{@code SkipForRepeat.NO_MODIFICATION} and {@link Mcp2026RepeatAction#ID}: run only on a beta runtime with
+ * <li>{@link McpProtocolRepeatAction#ID_2026_07_28}: do not run with protocol version 2026-07-28</li>
+ * <li>{@code SkipForRepeat.NO_MODIFICATION} and {@link McpProtocolRepeatAction#ID_2026_07_28}: run only on a beta runtime with
  * protocol version 2025-11-25</li>
  * </ul>
  *
@@ -145,7 +145,7 @@ public class McpMainServerSuite {
     public static RuleChain rules = RuleChain.outerRule(RepeatTests.withoutModification()
                                                                    .andWith(new BetaRepeatAction()))
                                              .around(serverLifecycle)
-                                             .around(RepeatTests.with(new Mcp2025RepeatAction())
-                                                                .andWith(new Mcp2026RepeatAction()));
+                                             .around(RepeatTests.with(McpProtocolRepeatAction.v2025_11_25())
+                                                                .andWith(McpProtocolRepeatAction.v2026_07_28()));
 
 }

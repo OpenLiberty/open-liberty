@@ -9,20 +9,20 @@
  *******************************************************************************/
 package io.openliberty.mcp.internal.fat.utils;
 
-import io.openliberty.mcp.internal.fat.suite.Mcp2026RepeatAction;
+import io.openliberty.mcp.internal.fat.suite.McpProtocolRepeatAction;
 
 /**
  * The MCP protocol version which the tests should use in the current repeat.
  * <p>
- * Normally this is {@link TestConstants#VALUE_MCP_PROTOCOL_VERSION}, but in the {@link Mcp2026RepeatAction} repeat it is
+ * Normally this is {@link TestConstants#VALUE_MCP_PROTOCOL_VERSION}, but in the {@link McpProtocolRepeatAction#v2026_07_28()} repeat it is
  * {@link #VERSION_2026_07_28}.
  */
 public class McpTestVersion {
 
-    /** The protocol version which is used in every repeat except {@link Mcp2026RepeatAction} */
+    /** The protocol version which is used in every repeat except {@link McpProtocolRepeatAction#v2026_07_28()} */
     public static final String VERSION_DEFAULT = TestConstants.VALUE_MCP_PROTOCOL_VERSION;
 
-    /** The protocol version which is used in the {@link Mcp2026RepeatAction} repeat */
+    /** The protocol version which is used in the {@link McpProtocolRepeatAction#v2026_07_28()} repeat */
     public static final String VERSION_2026_07_28 = "2026-07-28";
 
     /**
@@ -43,7 +43,7 @@ public class McpTestVersion {
      * Returns the protocol version which the tests should use in the current repeat.
      */
     public static String current() {
-        return Mcp2026RepeatAction.isProtocol2026Active() ? VERSION_2026_07_28 : VERSION_DEFAULT;
+        return McpProtocolRepeatAction.isProtocol2026Active() ? VERSION_2026_07_28 : VERSION_DEFAULT;
     }
 
     /**

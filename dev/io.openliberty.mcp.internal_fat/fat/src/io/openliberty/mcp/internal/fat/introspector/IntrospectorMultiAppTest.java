@@ -40,7 +40,7 @@ import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import componenttest.custom.junit.runner.Mode;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
-import io.openliberty.mcp.internal.fat.suite.Mcp2026RepeatAction;
+import io.openliberty.mcp.internal.fat.suite.McpProtocolRepeatAction;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 
 /**
@@ -49,7 +49,7 @@ import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
  */
 @RunWith(FATRunner.class)
 @Mode(Mode.TestMode.LITE)
-@SkipForRepeat({ BetaRepeatAction.ID, Mcp2026RepeatAction.ID })
+@SkipForRepeat({ BetaRepeatAction.ID, McpProtocolRepeatAction.ID_2026_07_28 })
 public class IntrospectorMultiAppTest {
 
     private static final String BASIC_TOOLS = "BasicTools";
