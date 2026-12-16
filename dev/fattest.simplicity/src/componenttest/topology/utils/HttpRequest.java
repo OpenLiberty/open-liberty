@@ -255,7 +255,9 @@ public class HttpRequest {
 
             String responseBody = request.getResponseBodyAsString();
             if (responseBody != null && !responseBody.isEmpty()) {
-                printResponseContents(responseBody);
+                if (!silent) {
+                    printResponseContents(responseBody);
+                }
                 if (JsonArray.class.equals(type)) {
                     return type.cast(Json.createReader(new ByteArrayInputStream(responseBody.getBytes(StandardCharsets.UTF_8))).readArray());
                 } else if (JsonObject.class.equals(type)) {
