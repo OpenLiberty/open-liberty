@@ -698,6 +698,52 @@ public class NettyFrameworkImpl implements ServerQuiesceListener, NettyFramework
         }
     }
 
+    /**
+     * Gracefully drains the open connections of an endpoint that is being stopped while the server
+     * keeps running (e.g. an endpoint pause or a configuration update). This mirrors what the channel
+     * framework does when it stops a chain: new connections are already refused because the server
+     * channel is closed, in-flight requests are allowed to complete, and whatever is still open after
+     * the quiesce timeout is closed.
+     *
+     * A {@link QuiesceHandler#QUIESCE_EVENT} is fired on every child so the protocol layer can close
+     * idle connections now and close busy ones as soon as their current response has been written.
+     *
+     * @param group   the open child connections of the endpoint being stopped
+     * @param timeout how long in milliseconds to wait for in-flight work before closing the group
+     */
+    private void drainChannelGroup(ChannelGroup group, long timeout) {
+        if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+            Tr.debug(tc, "Draining " + group.size() + " connection(s) of " + group + " for up to " + timeout + "ms");
+        }
+        ScheduledExecutorService scheduler = scheduledExecutorService;
+        if (scheduler == null) {
+            // Nothing to enforce the timeout with; do not leave connections open indefinitely.
+            group.close();
+            return;
+        }
+        // This runs inside stop(Channel) before the caller (NettyChain.stop) registers the listener
+        // that completes the chain stop, so it must never throw: a failure here would leave the chain
+        // in STOPPING. On any failure fall back to closing the connections immediately.
+        try {
+            for (Channel child : group) {
+                child.pipeline().fireUserEventTriggered(QuiesceHandler.QUIESCE_EVENT);
+            }
+            scheduler.schedule(() -> {
+                if (!group.isEmpty()) {
+                    if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                        Tr.debug(tc, "Quiesce timeout reached; closing " + group.size() + " remaining connection(s) of " + group);
+                    }
+                    group.close();
+                }
+            }, timeout, TimeUnit.MILLISECONDS);
+        } catch (Throwable t) {
+            if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                Tr.debug(tc, "Unable to drain " + group + ", closing connections immediately", t);
+            }
+            group.close();
+        }
+    }
+
     @Override
     public ChannelFuture stop(Channel channel) {
         synchronized (activeChannelMap) {
@@ -706,7 +752,20 @@ public class NettyFrameworkImpl implements ServerQuiesceListener, NettyFramework
             if (group != null) {
                 if (group.isEmpty()) {
                     activeChannelMap.remove(channel);
-                } else if (!FrameworkState.isStopping() || getDefaultChainQuiesceTimeout() <= 0){
+                } else if (!FrameworkState.isStopping()) {
+                    // Server keeps running (endpoint pause / config update): drain instead of resetting
+                    // connections that are in the middle of a request. On server stop the group is left
+                    // in the map and handled by serverStopping() and the NettyQuiesceListener.
+                    // channelConfig is a mandatory DS reference at runtime; guard so that, as before,
+                    // a missing config means "no quiesce" (close immediately) rather than an NPE.
+                    long quiesceTimeout = channelConfig != null ? getDefaultChainQuiesceTimeout() : 0;
+                    if (quiesceTimeout > 0) {
+                        drainChannelGroup(group, quiesceTimeout);
+                    } else {
+                        group.close();
+                    }
+                    activeChannelMap.remove(channel);
+                } else if (getDefaultChainQuiesceTimeout() <= 0) {
                     group.close().addListener(innerFuture -> {
                         if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
                             Tr.debug(tc, "channel group" + group + " has closed...");
