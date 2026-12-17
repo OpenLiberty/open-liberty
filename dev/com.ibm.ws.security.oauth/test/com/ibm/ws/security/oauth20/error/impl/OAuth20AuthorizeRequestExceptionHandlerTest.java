@@ -67,7 +67,7 @@ public class OAuth20AuthorizeRequestExceptionHandlerTest {
      */
     @Test
     public void informResourceOwner_serverError_setsHttpStatus() throws Exception {
-        final String genericMessage = "CWWKS2301E: The OAuth feature could not obtain a connection to the database.";
+        final String genericMessage = "CWWKS2301E: The OAuth feature could not get a connection to the database.";
         final Locale locale = new Locale("en_us");
         final PrintWriter pw = mockery.mock(PrintWriter.class);
         final OidcServerException exception = new OidcServerException(genericMessage, "server_error",

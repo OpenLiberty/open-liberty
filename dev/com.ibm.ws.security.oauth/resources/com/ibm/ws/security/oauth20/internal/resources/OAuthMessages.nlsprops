@@ -474,7 +474,7 @@ OAUTH_CLIENT_REGISTRATION_VALUE_URI_HTTP_SCHEME_CLIENT_NOT_CONFIDENTIAL=CWWKS230
 OAUTH_CLIENT_REGISTRATION_VALUE_URI_HTTP_SCHEME_CLIENT_NOT_CONFIDENTIAL.explanation=The URI value for the metadata field that is specified in the message may use the HTTP scheme only if the OAuth client is a confidential client. Otherwise, the HTTPS scheme must be used.
 OAUTH_CLIENT_REGISTRATION_VALUE_URI_HTTP_SCHEME_CLIENT_NOT_CONFIDENTIAL.useraction=Update the URI to use the HTTPS scheme, or update the OAuth client to be a confidential client.
 
-ERROR_GETTING_DB_CONNECTION=CWWKS2301E: The OAuth feature could not obtain a connection to the database.
+ERROR_GETTING_DB_CONNECTION=CWWKS2301E: The OAuth feature could not get a connection to the database.
 ERROR_GETTING_DB_CONNECTION.explanation=A connection to the database could not be established. The database might be unavailable or the network connection to the database might be interrupted.
 ERROR_GETTING_DB_CONNECTION.useraction=Verify that the database is running and that the database connection configuration is correct. Review the server logs for details about the failure.
 
