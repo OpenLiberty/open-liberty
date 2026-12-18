@@ -64,9 +64,14 @@ final public class BodyQueue {
         this.maxBufferedBytes = maxBufferedBytes;
     }
 
-    /** A single negotiated DATA frame must fit even when its size is configured above the default budget. */
-    public static BodyQueue forHttp2(ByteBufAllocator allocator, int maxFrameSize) {
-        return new BodyQueue(allocator, DEFAULT_HIGH, DEFAULT_LOW, Math.max(DEFAULT_HIGH, maxFrameSize));
+    /**
+     * A single negotiated DATA frame must fit even when its size is configured above the default budget.
+     * The queue must also hold a full advertised stream window: flow control only returns credit once
+     * the application drains data, so a compliant peer may have a whole window outstanding.
+     */
+    public static BodyQueue forHttp2(ByteBufAllocator allocator, int maxFrameSize, int streamWindowSize) {
+        return new BodyQueue(allocator, DEFAULT_HIGH, DEFAULT_LOW,
+                        Math.max(DEFAULT_HIGH, Math.max(maxFrameSize, streamWindowSize)));
     }
 
     /**
