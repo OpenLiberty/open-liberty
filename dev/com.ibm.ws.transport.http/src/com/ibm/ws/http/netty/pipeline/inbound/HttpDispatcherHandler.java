@@ -408,7 +408,7 @@ public class HttpDispatcherHandler extends SimpleChannelInboundHandler<HttpObjec
         vc.getStateMap().put(NettyHttpConstants.VC_HTTP2_STREAM_ID, Integer.toString(request.streamId()));
         AsyncReadDispatchState asyncReadState = AsyncReadDispatchState.forRequest(ctx.channel(), vc);
 
-        long contentLength = HttpUtil.getContentLength(request, -1);
+        long contentLength = HttpUtil.getContentLength(request, -1L);
         body.nettyConfigureStreaming(bodyQueue, ctx, request.headers().get(HttpHeaderNames.CONTENT_ENCODING),
                         contentLength, HttpUtil.isTransferEncodingChunked(request));
         h2Streams.put(request.streamId(), new H2InboundStream(bodyQueue, requestLink, appRequest, asyncReadState));
@@ -583,7 +583,7 @@ public class HttpDispatcherHandler extends SimpleChannelInboundHandler<HttpObjec
         this.link = new HttpDispatcherLink();
 
         final boolean chunked = HttpUtil.isTransferEncodingChunked(request);
-        final long cl = HttpUtil.getContentLength(request, -1);
+        final long cl = HttpUtil.getContentLength(request, -1L);
         final boolean expect100 = HttpUtil.is100ContinueExpected(request);
         final boolean hasBody = chunked || cl > 0;
         final boolean upg = isUpgrade(request);
