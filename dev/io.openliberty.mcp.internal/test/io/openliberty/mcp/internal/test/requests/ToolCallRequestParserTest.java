@@ -410,6 +410,7 @@ public class ToolCallRequestParserTest {
     /** Mcp-Name is not required for versions before 2026-07-28 */
     @Test
     public void testMissingMcpNameAcceptedForEarlierVersions() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
         var echoTool = addTool("echo");
         assertParsed(toolCallRequest("echo", V_2025_11_25, null), echoTool);
     }
@@ -417,12 +418,14 @@ public class ToolCallRequestParserTest {
     /** Mcp-Name is validated if it is present, even for versions before 2026-07-28 */
     @Test
     public void testMatchingMcpNameAcceptedForEarlierVersions() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
         var echoTool = addTool("echo");
         assertParsed(toolCallRequest("echo", V_2025_11_25, "echo"), echoTool);
     }
 
     @Test
     public void testMismatchedMcpNameRejectedForEarlierVersions() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
         addTool("echo");
         assertHeaderMismatch(toolCallRequest("echo", V_2025_11_25, "other"));
     }

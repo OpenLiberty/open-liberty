@@ -20,6 +20,8 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.junit.Assert.assertEquals;
 
+import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 
 import io.openliberty.mcp.internal.HeaderValidation;
@@ -27,6 +29,7 @@ import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
 import io.openliberty.mcp.internal.test.exception.ExceptionAssertions.ExceptionMatcher;
+import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 
 /**
@@ -38,6 +41,15 @@ import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 public class HeaderMethodValidationTest {
 
     private static final String MISMATCH_MESSAGE_KEY = "header.mismatch.method";
+
+    @Rule
+    public BetaPropertyRule betaProperty = new BetaPropertyRule();
+
+    /** Header validation is only done on a beta runtime */
+    @Before
+    public void setUp() {
+        betaProperty.set(true);
+    }
 
     /** The protocol versions before 2026-07-28, which do not require the Mcp-Method header */
     private static final McpProtocolVersion[] PRE_2026_07_28_VERSIONS = { V_2025_11_25, V_2025_06_18, V_2025_03_26 };

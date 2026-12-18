@@ -21,12 +21,15 @@ import static org.hamcrest.Matchers.hasProperty;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
+import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 
 import io.openliberty.mcp.internal.HeaderValidation;
 import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
+import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 
 /**
@@ -37,6 +40,24 @@ public class HeaderValidationTest {
 
     private static final String HEADER = "Mcp-Test";
     private static final String MESSAGE_KEY = "header.mismatch.name";
+
+    @Rule
+    public BetaPropertyRule betaProperty = new BetaPropertyRule();
+
+    /** Header validation is only done on a beta runtime, so the tests run as beta unless they say otherwise */
+    @Before
+    public void setUp() {
+        betaProperty.set(true);
+    }
+
+    /** No header is validated on a non-beta runtime, even when it is missing or does not match */
+    @Test
+    public void testNoValidationOnNonBeta() {
+        betaProperty.set(false);
+        validate(V_2026_07_28, null, "echo");
+        validate(V_2026_07_28, "other", "echo");
+        validateEncoded(V_2026_07_28, "=?base64?not valid?=", "echo");
+    }
 
     private static String encode(String value) {
         return "=?base64?" + Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) + "?=";

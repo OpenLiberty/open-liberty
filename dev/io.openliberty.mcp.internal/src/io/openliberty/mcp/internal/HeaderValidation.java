@@ -18,6 +18,7 @@ import java.util.List;
 import com.ibm.websphere.ras.Tr;
 import com.ibm.websphere.ras.TraceComponent;
 import com.ibm.ws.ffdc.annotation.FFDCIgnore;
+import com.ibm.ws.kernel.productinfo.ProductInfo;
 
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
@@ -155,6 +156,11 @@ public class HeaderValidation {
 
     private static void validate(McpProtocolVersion version, HttpServletRequest req, String headerName, String expectedValue,
                                  String mismatchMessageKey, boolean decode) {
+        // Header validation is a beta feature, so no headers are validated on a non-beta runtime
+        if (!ProductInfo.getBetaEdition()) {
+            return;
+        }
+
         String headerValue = req.getHeader(headerName);
 
         boolean mismatch;

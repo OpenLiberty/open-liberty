@@ -22,12 +22,15 @@ import static org.hamcrest.Matchers.hasProperty;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
+import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 
 import io.openliberty.mcp.internal.HeaderValidation;
 import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
+import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 
 /**
@@ -40,6 +43,15 @@ import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 public class HeaderMcpNameValidationTest {
 
     private static final String MESSAGE_KEY = "header.mismatch.name";
+
+    @Rule
+    public BetaPropertyRule betaProperty = new BetaPropertyRule();
+
+    /** Header validation is only done on a beta runtime */
+    @Before
+    public void setUp() {
+        betaProperty.set(true);
+    }
 
     /** The protocol versions before 2026-07-28, which do not require the Mcp-Name header */
     private static final McpProtocolVersion[] PRE_2026_07_28_VERSIONS = { V_2025_11_25, V_2025_06_18, V_2025_03_26 };
