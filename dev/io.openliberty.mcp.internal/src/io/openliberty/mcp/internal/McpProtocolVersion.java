@@ -180,6 +180,21 @@ public enum McpProtocolVersion {
         return isAtLeast(V_2026_07_28);
     }
 
+    /**
+     * Returns true if an unknown or unsupported JSON-RPC method is rejected with HTTP 404 Not Found.
+     * In earlier protocol versions, method not found errors are returned with HTTP 200 OK.
+     * <p>
+     * Supported in protocol version 2026-07-28 and later.
+     *
+     * @return true if unknown methods use HTTP 404
+     */
+    public boolean useHttp404ForMethodNotFound() {
+        return switch (this) {
+            case V_2026_07_28 -> true;
+            case V_2025_11_25, V_2025_06_18, V_2025_03_26 -> false;
+        };
+    }
+
     public static class McpProtocolVersionAdapter implements JsonbAdapter<McpProtocolVersion, String> {
 
         @Override

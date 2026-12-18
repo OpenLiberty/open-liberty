@@ -467,6 +467,12 @@ public class McpOperationRequestParser {
     private RequestMethod parseRequestMethod(McpOperationPartialRequest partialReq) {
         RequestMethod method = partialReq.method(); // already received from readRequestMethod in pre-parse phase.
         if (method == null || !method.isSupportedIn(partialReq.protocolVersion())) {
+            McpProtocolVersion protocolVersion = partialReq.protocolVersion();
+            if (partialReq.id() != null && protocolVersion != null && protocolVersion.useHttp404ForMethodNotFound()) {
+                throw new HttpAwareJSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND,
+                                                    List.of(partialReq.requestTo().method() + " not found"),
+                                                    HttpServletResponse.SC_NOT_FOUND);
+            }
             throw new JSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND, List.of(partialReq.requestTo().method() + " not found"));
         }
         return method;
