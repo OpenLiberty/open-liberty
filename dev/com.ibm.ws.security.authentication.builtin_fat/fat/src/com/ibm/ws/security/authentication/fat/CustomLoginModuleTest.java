@@ -1196,6 +1196,9 @@ public class CustomLoginModuleTest {
                     user.setPassword(employeePassword);
                 } else if ("user2".equals(user.getName())) {
                     user.setPassword(managerPassword);
+                } else {
+                    // Users not used for login by any test still get a random password
+                    user.setPassword(java.util.UUID.randomUUID().toString());
                 }
             }
         }

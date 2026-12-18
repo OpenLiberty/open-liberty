@@ -11,30 +11,30 @@
  	<authCache timeout="30s"/>    
     
 	<basicRegistry id="basic" realm="BasicRealm">
-		<user name="user0" password="user0pwd" />
-		<user name="user1" password="user1pwd" />
+		<user name="user0" password="REPLACED_AT_RUNTIME" />
+		<user name="user1" password="REPLACED_AT_RUNTIME" />
 		<group name="group1">
 		    <member name="user0" />
 			<member name="user1" />
 		</group>
-		<user name="user2" password="user2pwd" />
+		<user name="user2" password="REPLACED_AT_RUNTIME" />
 		<group name="group2">
 		    <member name="user2" />
 			<member name="user6" />
 		</group>
-		<user name="user3" password="user3pwd" />
+		<user name="user3" password="REPLACED_AT_RUNTIME" />
 		<group name="group3">
 			<member name="user3" />
 		</group>
-		<user name="user4" password="user4 pwd" />
+		<user name="user4" password="REPLACED_AT_RUNTIME" />
 		<group name="group4">
 			<member name="user4" />
 		</group>
-		<user name="user5" password="user5pwd " />
+		<user name="user5" password="REPLACED_AT_RUNTIME" />
 		<group name="group5">
 			<member name="user5" />
 		</group>
-		<user name="user6" password="user6pwd" />                		
+		<user name="user6" password="REPLACED_AT_RUNTIME" />                		
 	</basicRegistry>
 
 	<application type="ear" id="jaasloginmodule" name="jaasloginmodule" location="${server.config.dir}/apps/jaasloginmodule.ear">
