@@ -398,7 +398,8 @@ public class HttpDispatcherHandler extends SimpleChannelInboundHandler<HttpObjec
             return;
         }
 
-        BodyQueue bodyQueue = BodyQueue.forHttp2(ctx.alloc(), config.getH2MaxFrameSize());
+        BodyQueue bodyQueue = BodyQueue.forHttp2(ctx.alloc(), config.getH2MaxFrameSize(),
+                        config.getH2SettingsInitialWindowSize());
         HttpDispatcherLink requestLink = new HttpDispatcherLink();
         requestLink.initStreaming(ctx, request, config, false, metadata);
         HttpRequestImpl appRequest = (HttpRequestImpl) requestLink.getRequest();
