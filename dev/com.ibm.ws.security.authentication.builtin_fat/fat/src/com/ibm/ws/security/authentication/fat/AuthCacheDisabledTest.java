@@ -33,7 +33,7 @@ public class AuthCacheDisabledTest {
     private static LibertyServer server = LibertyServerFactory.getLibertyServer("com.ibm.ws.security.authentication.fat.noauthcache");
     private final Class<?> thisClass = AuthCacheDisabledTest.class;
     private static final String GOOD_USER = "user1";
-    private static final String GOOD_USER_PWD = "user1pwd";
+    private static String GOOD_USER_PWD; // Assigned dynamically at startup
     private static final String ACTION_VALIDATECACHE = "validateCache";
     private static CommonTestHelper testHelper;
 
@@ -41,6 +41,24 @@ public class AuthCacheDisabledTest {
     public static void setUp() throws Exception {
         server.copyFileToLibertyInstallRoot("lib/features", "internalfeatures/securitylibertyinternals-1.0.mf");
         server.addInstalledAppForValidation("authenticationService");
+        // Save pristine configuration state
+        server.saveServerConfiguration();
+
+        // Generate dynamic password for user1
+        GOOD_USER_PWD = java.util.UUID.randomUUID().toString();
+
+        // Retrieve server configuration, find 'basic' registry and update the user's password
+        com.ibm.websphere.simplicity.config.ServerConfiguration config = server.getServerConfiguration();
+        com.ibm.websphere.simplicity.config.BasicRegistry registry = config.getBasicRegistries().getById("basic");
+        for (com.ibm.websphere.simplicity.config.BasicRegistry.User user : registry.getUsers()) {
+            if (GOOD_USER.equals(user.getName())) {
+                user.setPassword(GOOD_USER_PWD);
+            }
+        }
+
+        // Apply updated configuration on disk before starting server
+        server.updateServerConfiguration(config);
+
         server.startServer("AuthCacheDisabledTest.log");
         assertNotNull("Security service did not report it was ready",
                       server.waitForStringInLog("CWWKS0008I"));
@@ -52,7 +70,11 @@ public class AuthCacheDisabledTest {
 
     @AfterClass
     public static void tearDown() throws Exception {
-        server.stopServer();
+        try {
+            server.stopServer();
+        } finally {
+            server.restoreServerConfiguration();
+        }
     }
 
     @Test

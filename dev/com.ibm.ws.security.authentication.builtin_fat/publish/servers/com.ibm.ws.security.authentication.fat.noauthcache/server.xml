@@ -8,7 +8,7 @@
 	<authentication id="Basic" cacheEnabled="false" />
 
 	<basicRegistry id="basic" realm="BasicRealm">
-		<user name="user1" password="user1pwd" />
+		<user name="user1" password="REPLACED_AT_RUNTIME" />
 		<group name="group1">
 			<member name="user1" />
 		</group>
