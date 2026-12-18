@@ -27,6 +27,7 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
+import com.ibm.websphere.simplicity.RemoteFile;
 import com.ibm.websphere.simplicity.log.Log;
 import com.ibm.ws.webcontainer.security.test.servlets.BasicAuthClient;
 import com.ibm.ws.webcontainer.security.test.servlets.FormLoginClient;
@@ -49,14 +50,14 @@ public class CustomLoginModuleTest {
     protected final boolean NOT_EMPLOYEE_ROLE = false;
 
     private final String employeeUser = "user1";
-    private final String employeePassword = "user1pwd";
+    private static String employeePassword;
     private final String managerUser = "user2";
-    private final String managerPassword = "user2pwd";
+    private static String managerPassword;
     private final String CustomLoginModuleCredential = "Private Credential: CustomLoginModuleCredential";
     private final String CustomUserName1 = "Private Credential: username = user1";
-    private final String CustomPassword1 = "Private Credential: password = user1pwd";
+    private static String CustomPassword1;
     private final String CustomUserName2 = "Private Credential: username = user2";
-    private final String CustomPassword2 = "Private Credential: password = user2pwd";
+    private static String CustomPassword2;
     private final String CustomRealm = "Private Credential: realm = defaultRealm";
     private final String expectedInvalidClassException = "java.lang.RuntimeException: invalid.classname";
     private final String expectedNoDelegateException = "java.lang.IllegalArgumentException: CWWKS1108E: WSLoginModuleProxy delegate option is not set";
@@ -96,8 +97,18 @@ public class CustomLoginModuleTest {
 
     @BeforeClass
     public static void setUp() throws Exception {
+        employeePassword = java.util.UUID.randomUUID().toString();
+        managerPassword = java.util.UUID.randomUUID().toString();
+        CustomPassword1 = "Private Credential: password = " + employeePassword;
+        CustomPassword2 = "Private Credential: password = " + managerPassword;
+
         myServer.copyFileToLibertyInstallRoot("lib/features", "internalfeatures/securitylibertyinternals-1.0.mf");
         myServer.addInstalledAppForValidation("jaasloginmodule");
+
+        // Save pristine configuration state and apply dynamic passwords
+        myServer.saveServerConfiguration();
+        applyDynamicPasswords(myServer);
+
         myServer.startServer(true);
         testHelper.verifyServerStarted(myServer);
 
@@ -117,8 +128,12 @@ public class CustomLoginModuleTest {
 
     @AfterClass
     public static void tearDown() throws Exception {
-        // Reset server to use original configuration
-        testHelper.stopServerConfiguration(myServer, DEFAULT_CONFIG_FILE);
+        try {
+            // Reset server to use original configuration
+            testHelper.stopServerConfiguration(myServer, DEFAULT_CONFIG_FILE);
+        } finally {
+            myServer.restoreServerConfiguration();
+        }
     }
 
     /**
@@ -1151,9 +1166,38 @@ public class CustomLoginModuleTest {
     private static void setServerConfiguration(LibertyServer server,
                                                String serverXML) throws Exception {
         if (!serverConfigurationFile.equals(serverXML)) {
-            // Update server.xml
-            testHelper.setServerConfiguration(server, serverXML);
+            // Stage the requested config under a temporary name so the running server never sees the static passwords
+            String stagedName = "staged_" + serverXML;
+            server.setServerConfigurationFile(serverXML, stagedName);
+            RemoteFile stagedFile = server.getMachine().getFile(server.getServerRoot() + "/" + stagedName);
+            com.ibm.websphere.simplicity.config.ServerConfiguration config = server.getServerConfiguration(stagedFile);
+            setDynamicPasswords(config);
+            stagedFile.delete();
+
+            // Write server.xml once, with the generated passwords, and wait for the update to be applied
+            server.setMarkToEndOfLog();
+            server.updateServerConfiguration(config);
+            server.waitForStringInLogUsingMark("CWWKG0017I", 60000);
             serverConfigurationFile = serverXML;
+        }
+    }
+
+    private static void applyDynamicPasswords(LibertyServer server) throws Exception {
+        com.ibm.websphere.simplicity.config.ServerConfiguration config = server.getServerConfiguration();
+        setDynamicPasswords(config);
+        server.updateServerConfiguration(config);
+    }
+
+    private static void setDynamicPasswords(com.ibm.websphere.simplicity.config.ServerConfiguration config) {
+        com.ibm.websphere.simplicity.config.BasicRegistry registry = config.getBasicRegistries().getById("basic");
+        if (registry != null) {
+            for (com.ibm.websphere.simplicity.config.BasicRegistry.User user : registry.getUsers()) {
+                if ("user1".equals(user.getName())) {
+                    user.setPassword(employeePassword);
+                } else if ("user2".equals(user.getName())) {
+                    user.setPassword(managerPassword);
+                }
+            }
         }
     }
 
