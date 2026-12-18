@@ -22,6 +22,10 @@ import org.junit.runner.RunWith;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 
 import com.ibm.websphere.simplicity.ShrinkHelper;
+import com.ibm.websphere.simplicity.config.DataSource;
+import com.ibm.websphere.simplicity.config.DataSourceProperties;
+import com.ibm.websphere.simplicity.config.ServerConfiguration;
+import com.ibm.websphere.simplicity.config.dsprops.Properties_db2_jcc;
 
 import componenttest.annotation.MaximumJavaLevel;
 import componenttest.annotation.MinimumJavaLevel;
@@ -80,6 +84,18 @@ public class Data_1_1_HibernateTest extends FATServletClient {
                         .withDriverVariable()
                         .withDatabaseProperties()
                         .modify();
+
+        ServerConfiguration config = server.getServerConfiguration();
+        for (DataSource ds : config.getDataSources()) {
+            for (DataSourceProperties props : ds.getDataSourceProperties()) {
+                if (props instanceof Properties_db2_jcc) {
+                    Properties_db2_jcc db2Props = (Properties_db2_jcc) props;
+                    db2Props.setTraceLevel("-1");
+                    db2Props.setTraceFile("${server.output.dir}/logs/jcc-trace.log");
+                }
+            }
+        }
+        server.updateServerConfiguration(config);
 
         WebArchive war = ShrinkHelper
                         .buildDefaultApp("Data_1_1_App",
