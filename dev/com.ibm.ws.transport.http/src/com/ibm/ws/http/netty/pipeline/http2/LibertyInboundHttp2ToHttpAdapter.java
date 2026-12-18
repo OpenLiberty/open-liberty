@@ -85,6 +85,7 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     private final int maxResetFrames;
     private final int resetFrameWindow;
     private final long maxRequestContentLength;
+    private final long maxOrdinaryRequestLength;
     private final Http2Connection.PropertyKey streamingKey;
     private final Http2Connection.PropertyKey ordinaryKey;
     private final Http2Connection.PropertyKey closedSpoolBypassKey;
@@ -136,6 +137,8 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         this.maxResetFrames = httpConfig.getH2MaxResetFrames();
         this.resetFrameWindow = httpConfig.getH2ResetFramesWindow();
         this.maxRequestContentLength = maxContentLength;
+        this.maxOrdinaryRequestLength = maxContentLength < 0 ? httpConfig.getH2MaxOrdinaryRequestBytes()
+                        : Math.min(maxContentLength, httpConfig.getH2MaxOrdinaryRequestBytes());
         this.streamingKey = connection.newKey();
         this.ordinaryKey = connection.newKey();
         this.closedSpoolBypassKey = connection.newKey();
@@ -338,6 +341,10 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
                 return super.onDataRead(ctx, streamId, data, padding, endOfStream);
             }
             if (!isRegisteredGrpc((HttpRequest) message)) {
+                int length = data.readableBytes();
+                if (message.content().readableBytes() > maxOrdinaryRequestLength - length) {
+                    rejectOrdinaryLimit(streamId, maxOrdinaryRequestLength);
+                }
                 boolean closedSpoolBypass = stream.getProperty(closedSpoolBypassKey) != null;
                 if ((ordinaryResources == null || closedSpoolBypass)
                                 && (maxRequestContentLength < 0 || maxRequestContentLength > Integer.MAX_VALUE)) {
@@ -410,15 +417,13 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         H2BodySpool spool = null;
         try {
             long declaredLength = declaredContentLength(message.headers(), streamId);
-            if (maxRequestContentLength >= 0 && declaredLength > maxRequestContentLength) {
-                throw Http2Exception.streamError(streamId, Http2Error.ENHANCE_YOUR_CALM,
-                                "Content length exceeded max of %d for stream id %d",
-                                maxRequestContentLength, streamId);
+            if (declaredLength > maxOrdinaryRequestLength) {
+                rejectOrdinaryLimit(streamId, maxOrdinaryRequestLength);
             }
             HttpRequest headers = new DefaultHttpRequest(message.protocolVersion(), ((HttpRequest) message).method(),
                             ((HttpRequest) message).uri(), message.headers().copy());
             OrdinaryState ordinary = new OrdinaryState(stream, headers, declaredLength);
-            spool = ordinaryResources.tryOpenStream(maxRequestContentLength >= 0 ? maxRequestContentLength : Long.MAX_VALUE,
+            spool = ordinaryResources.tryOpenStream(maxOrdinaryRequestLength,
                             ordinaryPendingBytes, maxDataFrameBytes,
                             (settledBytes, failure) -> onOrdinaryChunkSettled(ctx, stream, ordinary, settledBytes, failure));
             if (spool == null) {
@@ -472,11 +477,9 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         long bytes = accepted + ordinary.deferredBytes;
         if (accepted > Long.MAX_VALUE - ordinary.deferredBytes
                         || bytes > Long.MAX_VALUE - length
-                        || (maxRequestContentLength >= 0 && bytes > maxRequestContentLength - length)) {
+                        || bytes > maxOrdinaryRequestLength - length) {
             abortOrdinary(stream, ordinary, new IllegalStateException("HTTP/2 body limit exceeded"));
-            throw Http2Exception.streamError(streamId, Http2Error.ENHANCE_YOUR_CALM,
-                            "Content length exceeded max of %d for stream id %d",
-                            maxRequestContentLength >= 0 ? maxRequestContentLength : Long.MAX_VALUE, streamId);
+            rejectOrdinaryLimit(streamId, maxOrdinaryRequestLength);
         }
 
         if (!replayingDeferred && (activeFrameDeferred || !ordinary.deferred.isEmpty())) {
@@ -856,7 +859,8 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
     }
 
     private void checkEmptyOrdinaryEnd(int streamId, Http2Headers headers, boolean endOfStream) throws Http2Exception {
-        if (!endOfStream || (maxRequestContentLength >= 0 && maxRequestContentLength <= Integer.MAX_VALUE)) {
+        if (!endOfStream || (maxRequestContentLength >= 0 && maxRequestContentLength <= Integer.MAX_VALUE
+                        && maxOrdinaryRequestLength >= maxRequestContentLength)) {
             return;
         }
         Http2Stream stream = connection.stream(streamId);
@@ -867,6 +871,13 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         long declaredLength = message == null
                         ? declaredContentLength(headers.getAll(HttpHeaderNames.CONTENT_LENGTH), streamId)
                         : declaredContentLength(message.headers(), streamId);
+        boolean registered = message == null ? isRegisteredGrpcHeaders(headers) : isRegisteredGrpc((HttpRequest) message);
+        if (!registered && declaredLength > maxOrdinaryRequestLength) {
+            rejectOrdinaryLimit(streamId, maxOrdinaryRequestLength);
+        }
+        if (maxRequestContentLength >= 0 && maxRequestContentLength <= Integer.MAX_VALUE) {
+            return;
+        }
         if (declaredLength > 0) {
             throw Http2Exception.streamError(streamId, Http2Error.PROTOCOL_ERROR,
                             "HTTP/2 Content-Length %d does not match DATA length 0", declaredLength);
@@ -905,6 +916,18 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
             Map<String, GrpcServletServices.ServiceInformation> services = GrpcServletServices.getServletGrpcServices();
             return services != null && services.containsKey(path.substring(1, lastSlash));
         }
+    }
+
+    private static boolean isRegisteredGrpcHeaders(Http2Headers headers) {
+        if (headers.path() == null) {
+            return false;
+        }
+        HttpRequest request = new DefaultHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST, headers.path().toString());
+        CharSequence contentType = headers.get(HttpHeaderNames.CONTENT_TYPE);
+        if (contentType != null) {
+            request.headers().set(HttpHeaderNames.CONTENT_TYPE, contentType);
+        }
+        return isRegisteredGrpc(request);
     }
 
     private final class StreamingState {
@@ -1138,27 +1161,33 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
                     throw new NullPointerException("Request scheme must have a value!");
             }
             if (!endOfStream && allowAppend && connection.isServer()
-                            && (maxRequestContentLength < 0 || maxRequestContentLength > Integer.MAX_VALUE)) {
+                            && (maxRequestContentLength < 0 || maxRequestContentLength > Integer.MAX_VALUE
+                                            || maxOrdinaryRequestLength < maxRequestContentLength)) {
                 FullHttpMessage candidate = newMessage(stream, headers, validateHttpHeaders, ctx.alloc());
                 boolean registered;
+                long declaredLength;
                 try {
                     registered = isRegisteredGrpc((HttpRequest) candidate);
-                } catch (RuntimeException | Error failure) {
+                    declaredLength = registered ? -1 : declaredContentLength(candidate.headers(), stream.id());
+                } catch (Http2Exception | RuntimeException | Error failure) {
                     candidate.release();
                     throw failure;
                 }
                 if (registered) {
                     candidate.release();
-                } else if (ordinaryResources == null) {
+                } else if (declaredLength > maxOrdinaryRequestLength) {
+                    candidate.release();
+                    rejectOrdinaryLimit(stream.id(), maxOrdinaryRequestLength);
+                } else if (ordinaryResources == null && (maxRequestContentLength < 0 || maxRequestContentLength > Integer.MAX_VALUE)) {
                     try {
-                        if (declaredContentLength(candidate.headers(), stream.id()) > DEGRADED_ORDINARY_MAX_BYTES) {
+                        if (declaredLength > DEGRADED_ORDINARY_MAX_BYTES) {
                             throw Http2Exception.streamError(stream.id(), Http2Error.ENHANCE_YOUR_CALM,
                                             "HTTP/2 long-body spool unavailable for stream id %d", stream.id());
                         }
                     } finally {
                         candidate.release();
                     }
-                } else {
+                } else if (ordinaryResources != null && (maxRequestContentLength < 0 || maxRequestContentLength > Integer.MAX_VALUE)) {
                     boolean continueExpected = candidate.headers().contains(HttpHeaderNames.EXPECT)
                                     && hasSingle100Continue((HttpRequest) candidate);
                     OrdinaryState ordinary = beginOrdinaryStream(ctx, stream, candidate);
@@ -1168,6 +1197,8 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
                         }
                         return null;
                     }
+                } else {
+                    candidate.release();
                 }
             }
             return super.processHeadersBegin(ctx, stream, headers, endOfStream, allowAppend, appendToTrailer);
@@ -1176,6 +1207,11 @@ public class LibertyInboundHttp2ToHttpAdapter extends InboundHttp2ToHttpAdapter 
         } catch (Exception e2) {
             throw e2;
         }
+    }
+
+    private static void rejectOrdinaryLimit(int streamId, long limit) throws Http2Exception {
+        throw Http2Exception.streamError(streamId, Http2Error.ENHANCE_YOUR_CALM,
+                        "Content length exceeded max of %d for stream id %d", limit, streamId);
     }
 
     private static boolean hasSingle100Continue(HttpRequest request) {

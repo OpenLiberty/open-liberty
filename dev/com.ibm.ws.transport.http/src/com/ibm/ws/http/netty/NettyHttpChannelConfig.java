@@ -216,6 +216,7 @@ public class NettyHttpChannelConfig extends HttpChannelConfig {
         parseH2MaxResetFrames(options.get(HttpConfigConstants.PROPNAME_H2_MAX_RESET_FRAMES));
         parseH2ResetFramesWindow(options.get(HttpConfigConstants.PROPNAME_H2_RESET_FRAMES_WINDOW));
         parseH2MaxStreamsRefused(options.get(HttpConfigConstants.PROPNAME_H2_MAX_STREAMS_REFUSED));
+        parseH2MaxOrdinaryRequestBytes(options.get(HttpConfigConstants.PROPNAME_H2_MAX_ORDINARY_REQUEST_BYTES));
     }
 
     private void parseRemoteIpOptions(Map<String, Object> options) {
