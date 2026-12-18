@@ -33,6 +33,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -1047,13 +1049,33 @@ public class McpOperationRequestParserTest {
         return req;
     }
 
+    private MockHttpServletRequest notificationFor(String method, String protocolVersion) {
+        String json = """
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "%s",
+                            "params": {
+                                "_meta": {
+                                    "io.modelcontextprotocol/protocolVersion": "%s",
+                                    "io.modelcontextprotocol/clientCapabilities": {}
+                                }
+                            }
+                        }
+                        """.formatted(method, protocolVersion);
+        var req = new MockHttpServletRequest(json);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, protocolVersion);
+        return req;
+    }
+
     @Test
     public void testParseMethodsRemovedIn20260728AreNotFound() throws Exception {
         betaProperty.set(true);
         for (String method : List.of("initialize", "notifications/initialized", "ping")) {
             var partialRequest = parser.preParse(requestFor(method, V_2026_07_28.getVersion()));
-            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
                                                                         .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                        .and(hasProperty("statusCode", equalTo(SC_NOT_FOUND)))
                                                                         .and(hasProperty("data", equalTo(List.of(method + " not found")))));
         }
     }
@@ -1065,9 +1087,42 @@ public class McpOperationRequestParserTest {
         // The method must be reported as not found, not as a missing session
         for (String method : List.of("initialize", "notifications/initialized", "ping")) {
             var partialRequest = parser.preParse(requestFor(method, V_2026_07_28.getVersion()));
-            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
-                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND))));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                        .and(hasProperty("statusCode", equalTo(SC_NOT_FOUND))));
         }
+    }
+
+    @Test
+    public void testParseUnknownMethodIn20260728Returns404() throws Exception {
+        betaProperty.set(true);
+        var partialRequest = parser.preParse(requestFor("not/a/method", V_2026_07_28.getVersion()));
+        assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                    .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                    .and(hasProperty("statusCode", equalTo(SC_NOT_FOUND)))
+                                                                    .and(hasProperty("data", equalTo(List.of("not/a/method not found")))));
+    }
+
+    @Test
+    public void testParseUnknownMethodInEarlierVersionsDoesNotReturn404() throws Exception {
+        betaProperty.set(true);
+        for (var version : List.of(V_2025_03_26, V_2025_06_18, V_2025_11_25)) {
+            var partialRequest = parser.preParse(requestFor("not/a/method", version.getVersion()));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+                                                                        .and(not(instanceOf(HttpAwareJSONRPCException.class)))
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                        .and(hasProperty("data", equalTo(List.of("not/a/method not found")))));
+        }
+    }
+
+    @Test
+    public void testParseUnknownNotificationIn20260728DoesNotReturn404() throws Exception {
+        betaProperty.set(true);
+        var partialRequest = parser.preParse(notificationFor("notifications/initialized", V_2026_07_28.getVersion()));
+        assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+                                                                    .and(not(instanceOf(HttpAwareJSONRPCException.class)))
+                                                                    .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                    .and(hasProperty("data", equalTo(List.of("notifications/initialized not found")))));
     }
 
     @Test

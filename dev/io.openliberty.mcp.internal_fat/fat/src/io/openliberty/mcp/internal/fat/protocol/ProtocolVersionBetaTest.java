@@ -160,6 +160,7 @@ public class ProtocolVersionBetaTest {
 
             String response = client.callMCPRaw(request)
                                     .protocolVersion("2026-07-28")
+                                    .expectedStatus(404)
                                     .run()
                                     .body();
 
@@ -225,6 +226,7 @@ public class ProtocolVersionBetaTest {
                         """;
         String pingResponse = client.callMCPRaw(ping)
                                     .protocolVersion("2026-07-28")
+                                    .expectedStatus(404)
                                     .run()
                                     .body();
         JSONAssert.assertEquals("""
