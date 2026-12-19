@@ -172,6 +172,8 @@ public class HttpChannelConfig {
     private int http2MaxLowWindowStreams = 20;
     private int http2LowWindowLimit = 16384;
     private long http2MaxQueuedBytes = 2 * 1024 * 1024; // 2 MB
+    /** Legacy ordinary HTTP/2 aggregation is limited to an int-sized body. */
+    private long maxOrdinaryH2RequestBytes = Integer.MAX_VALUE;
     /** Identifies if the channel has been configured to use X-Forwarded-* and Forwarded headers */
     protected boolean useRemoteIpOptions = false;
     /** Regex to be used to verify that proxies in forwarded headers are known to user */
@@ -503,6 +505,10 @@ public class HttpChannelConfig {
             if (key.equalsIgnoreCase(HttpConfigConstants.PROPNAME_H2_MAX_HEADER_BLOCK_SIZE)) {
                 props.put(HttpConfigConstants.PROPNAME_H2_MAX_HEADER_BLOCK_SIZE, value);
             }
+            if (key.equalsIgnoreCase(HttpConfigConstants.PROPNAME_H2_MAX_ORDINARY_REQUEST_BYTES)) {
+                props.put(HttpConfigConstants.PROPNAME_H2_MAX_ORDINARY_REQUEST_BYTES, value);
+                continue;
+            }
             if (key.equalsIgnoreCase(HttpConfigConstants.PROPNAME_PURGE_REMAINING_RESPONSE)) {
                 props.put(HttpConfigConstants.PROPNAME_PURGE_REMAINING_RESPONSE, value);
                 continue;
@@ -652,6 +658,7 @@ public class HttpChannelConfig {
         parseH2MaxLowWindowStreams(props);
         parseH2LowWindowLimit(props);
         parseH2MaxQueuedBytes(props);
+        parseH2MaxOrdinaryRequestBytes(props);
         parseCookiesSameSitePartitioned(props);
         initSameSiteCookiesPatterns();
         parseHeaders(props);
@@ -1082,6 +1089,10 @@ public class HttpChannelConfig {
         }
     }
 
+    private void parseH2MaxOrdinaryRequestBytes(Map<Object, Object> props) {
+        parseH2MaxOrdinaryRequestBytes(props.get(HttpConfigConstants.PROPNAME_H2_MAX_ORDINARY_REQUEST_BYTES));
+    }
+
     protected void parseH2MaxHeaderBlockSize(Object option) {
         if (Objects.nonNull(option)) {
             try {
@@ -1140,6 +1151,19 @@ public class HttpChannelConfig {
             this.http2LimitWindowUpdateFrames = convertBoolean(option);
             if (TraceComponent.isAnyTracingEnabled() && tc.isEventEnabled()) {
                 Tr.event(tc, "Config: HTTP/2 Limit Window Update Frames is " + getH2LimitWindowUpdateFrames());
+            }
+        }
+    }
+
+    protected void parseH2MaxOrdinaryRequestBytes(Object option) {
+        if (option != null) {
+            try {
+                long value = convertLong(option);
+                if (value > 0) {
+                    maxOrdinaryH2RequestBytes = value;
+                }
+            } catch (NumberFormatException nfe) {
+                FFDCFilter.processException(nfe, getClass().getName() + ".parseH2MaxOrdinaryRequestBytes", "1");
             }
         }
     }
@@ -2586,6 +2610,10 @@ public class HttpChannelConfig {
 
     public long getH2MaxQueuedBytes() {
         return http2MaxQueuedBytes;
+    }
+
+    public long getH2MaxOrdinaryRequestBytes() {
+        return maxOrdinaryH2RequestBytes;
     }
 
     /**

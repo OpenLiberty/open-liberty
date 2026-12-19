@@ -408,6 +408,7 @@ public class HttpConfigConstants {
     public static final String PROPNAME_H2_MAX_LOW_WINDOW_STREAMS = "maxLowWindowStreams";
     public static final String PROPNAME_H2_LOW_WINDOW_LIMIT = "lowWindowLimit";
     public static final String PROPNAME_H2_MAX_QUEUED_BYTES = "maxQueuedBytes";
+    public static final String PROPNAME_H2_MAX_ORDINARY_REQUEST_BYTES = "maxOrdinaryH2RequestBytes";
 
     public static final String DEFAULT_PROXIES_REGEX = "10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|169\\.254\\.\\d{1,3}\\.\\d{1,3}|127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.1[6-9]{1}\\.\\d{1,3}\\.\\d{1,3}|172\\.2[0-9]{1}\\.\\d{1,3}\\.\\d{1,3}|172\\.3[0-1]{1}\\.\\d{1,3}\\.\\d{1,3}|0:0:0:0:0:0:0:1|::1";
 
