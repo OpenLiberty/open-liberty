@@ -553,18 +553,75 @@
 		<property name="framework.maxheap" value="-Xmx1024m" />
 		<echo>framework.maxheap=${framework.maxheap}</echo>
 		<property name="apache.ds.home" location="${basedir}/apacheds-2.0.0-M15" />
+
+		<!-- Write the system properties for the FAT JVM to a file rather than passing each one as a -D argument on the
+		     java command line.  The file is loaded into the system properties by com.ibm.ws.fat.util.SystemPropertiesFileFormatter
+		     (registered as a formatter on the junit task below) before the test bucket is loaded.  Properties that the JVM or
+		     the junit task need before then (file.encoding, user.dir, java.io.tmpdir, logging config, etc.) remain as -D arguments. -->
+		<property name="fat.sysprops.file" value="${dir.log.tmp}/fat.sysprops.properties" />
+		<!-- Pass select env vars and bvt.prop, global, fat.test, fat.bucket and ldap properties.  This is a list of the properties that
+		     were previously passed using syspropertyset elements. -->
+		<echoproperties destfile="${fat.sysprops.file}">
+			<propertyset>
+				<propertyref prefix="env.bvt.prop." />
+				<propertyref prefix="env.global." />
+				<propertyref prefix="env.fat.test." />
+				<propertyref prefix="env.fat.bucket." />
+				<propertyref prefix="env.ldap." />
+				<propertyref prefix="env.debug.server." />
+				<mapper type="glob" from="env.*" to="*" />
+			</propertyset>
+			<propertyset>
+				<propertyref prefix="bvt.prop." />
+				<mapper type="glob" from="bvt.prop.*" to="*" />
+			</propertyset>
+			<propertyset>
+				<propertyref prefix="global." />
+				<propertyref prefix="fat.test." />
+				<propertyref prefix="fat.bucket." />
+				<propertyref prefix="ldap." />
+			</propertyset>
+		</echoproperties>
+		<propertyfile file="${fat.sysprops.file}" comment="System properties for ${test.bucket.name.to.run}">
+			<!-- Push in the is.running.automated.build and isPersonalBuild -->
+			<entry key="disable.ffdc.checking" value="${disable.ffdc.checking}" />
+			<entry key="is.running.automated.build" value="${is.running.automated.build}" />
+			<entry key="isPersonalBuild" value="${isPersonalBuild}" />
+			<entry key="console.log" value="console.${buildLabel}.log" />
+			<!-- Tell Junit what the timeout is -->
+			<entry key="fat.timeout" value="${fattest.timeout}" />
+			<!-- Add test ports properties -->
+			<entry key="osgiConsolePort" value="${osgi.console}" />
+			<!-- Add the server.origin property -->
+			<entry key="server.origin" value="${server.origin}" />
+			<entry key="test.bucket.class" value="${test.bucket.class.to.run}" />
+			<!-- copy the delete.run.fats property -->
+			<entry key="delete.run.fats" value="${delete.run.fats}" />
+			<!-- copy the coverage property to FATs -->
+			<entry key="test.coverage" value="${test.coverage}" />
+			<!-- JVM argument used to generate code coverage report using JaCoCo-->
+			<entry key="javaagent.for.jacoco" value="-javaagent:${jacocoagent.file}=destfile=${exec.data.file}" />
+			<entry key="apache.ds.home" value="${apache.ds.home}" />
+			<!-- if LibertyServer.stopServer() should check messages.log for unexpected errors/warnings -->
+			<entry key="enable.server.log.validation" value="${enable.server.log.validation}" />
+			<!-- Pass bundle micro version -->
+			<entry key="micro.version" value="${micro.version}" />
+			<!-- debug conditional -->
+			<entry key="debugging.port" value="${server.debug.sysprop.value}" />
+			<!-- mac conditional -->
+			<entry key="fat.on.mac" value="${test.run.on.mac.sysprop.value}" />
+		</propertyfile>
+		<echo>FAT system properties written to ${fat.sysprops.file}</echo>
+
 		<try rethrow="false">
 			<sequential>
 				<junit printsummary="on" fork="on" dir="${dir.test.current.directory}" timeout="${fattest.timeout}" failureproperty="test.failure" includeantruntime="no">
 					<!-- junit printsummary="on" fork="on" dir="${dir.test.current.directory}" watchdog="TimeoutWatchdog(${fattest.timeout})" failureproperty="test.failure" includeantruntime="no" -->
-					<!-- Push in the is.running.automated.build and isPersonalBuild -->
-					<sysproperty key="disable.ffdc.checking" value="${disable.ffdc.checking}" />
-					<sysproperty key="is.running.automated.build" value="${is.running.automated.build}" />
-					<sysproperty key="isPersonalBuild" value="${isPersonalBuild}" />
+					<!-- Most system properties for the FAT JVM are in ${fat.sysprops.file} (written above) and are loaded by
+					     SystemPropertiesFileFormatter.  Only properties that are needed by the JVM or the junit runner before
+					     that formatter runs, or that locate the file, are passed on the command line. -->
+					<sysproperty key="fat.sysprops.file" value="${fat.sysprops.file}" />
 					<sysproperty key="user.dir" value="${dir.test.current.directory}" />
-					<sysproperty key="console.log" value="console.${buildLabel}.log" />
-					<!-- Tell Junit what the timeout is -->
-					<sysproperty key="fat.timeout" value="${fattest.timeout}" />
 					<!-- set the temp directory -->
 					<sysproperty key="java.io.tmpdir" value="${build.tmp.dir}" />
 					<!-- Tell jUnit where the main property file is -->
@@ -573,57 +630,16 @@
 					<sysproperty key="java.util.logging.config.file" value="${gen.logging.properties}" />
 					<!-- Tell ACUTE where to find its configuration file -->
 					<sysproperty key="simplicityConfigProps" value="${simplicity.properties}" />
-					<!-- Add test ports properties -->
-					<sysproperty key="osgiConsolePort" value="${osgi.console}" />
-					<!-- Add the server.origin property -->
-					<sysproperty key="server.origin" value="${server.origin}" />
-					<!-- Pass select env vars in as system properties  -->
-					<syspropertyset>
-						<propertyref prefix="env.bvt.prop." />
-						<propertyref prefix="env.global." />
-						<propertyref prefix="env.fat.test." />
-						<propertyref prefix="env.fat.bucket." />
-						<propertyref prefix="env.ldap." />
-						<propertyref prefix="env.debug.server." />
-						<mapper type="glob" from="env.*" to="*" />
-					</syspropertyset>
-					<syspropertyset>
-						<propertyref prefix="bvt.prop." />
-						<mapper type="glob" from="bvt.prop.*" to="*" />
-					</syspropertyset>
-					<sysproperty key="test.bucket.class" value="${test.bucket.class.to.run}"/>
-					<!-- Add global properties -->
-					<syspropertyset>
-						<propertyref prefix="global." />
-					</syspropertyset>
-					<!-- copy any fat.test.* properties into the FAT running framework -->
-					<syspropertyset>
-						<propertyref prefix="fat.test." />
-						<propertyref prefix="fat.bucket." />
-					</syspropertyset>
-					<!-- copy all ldap ports properties -->
-					<syspropertyset>
-						<propertyref prefix="ldap." />
-					</syspropertyset>
-					<!-- copy the delete.run.fats property -->
-					<sysproperty key="delete.run.fats" value="${delete.run.fats}" />
-					<!-- copy the coverage property to FATs -->
-					<sysproperty key="test.coverage" value="${test.coverage}" />
-					<!-- JVM argument used to generate code coverage report using JaCoCo-->
-					<sysproperty key="javaagent.for.jacoco" value="-javaagent:${jacocoagent.file}=destfile=${exec.data.file}" />
-					<sysproperty key="apache.ds.home" value="${apache.ds.home}" />
 					<!-- HttpUnit thinks it needs com.sun.net.ssl.internal.www.protocol in
            java.protocol.handler.pkgs, so it forcibly prepends the package to
            the system property if it's not already present.  Unfortunately, that
            package is non-functional on IBM Java 7, so we set it here after the
            normal sun.net.www.protocol package (97197, 114608). -->
 					<sysproperty key="java.protocol.handler.pkgs" value="sun.net.www.protocol|com.sun.net.ssl.internal.www.protocol" />
-					<!-- if LibertyServer.stopServer() should check messages.log for unexpected errors/warnings -->
-					<sysproperty key="enable.server.log.validation" value="${enable.server.log.validation}" />
-					<!-- Pass bundle micro version -->
-					<sysproperty key="micro.version" value="${micro.version}" />
 					<!-- show junit where the test case is located-->
 					<classpath refid="test.bucket.path" />
+					<!-- load the system properties from ${fat.sysprops.file} before the test bucket is loaded -->
+					<formatter classname="com.ibm.ws.fat.util.SystemPropertiesFileFormatter" usefile="false" />
 					<!-- report will be generated as xml -->
 					<formatter type="xml" />
 					<!-- Invoke JUnit TestSuite -->
@@ -637,10 +653,8 @@
 					<!-- debug conditionals-->
 					<jvmarg value="${framework.debug.jvmarg1}" />
 					<jvmarg value="${framework.debug.jvmarg2}" />
-					<sysproperty key="debugging.port" value="${server.debug.sysprop.value}" />
 					<!-- mac conditionals -->
 					<jvmarg value="${test.run.on.mac.jvmarg1}" />
-					<sysproperty key="fat.on.mac" value="${test.run.on.mac.sysprop.value}" />
 					<jvmarg value="${framework.maxheap}" />
 					<!-- embedded trace conditionals -->
 					<jvmarg value="${framework.debug.embed.jvmarg1}" />
