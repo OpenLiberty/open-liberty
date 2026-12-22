@@ -17,7 +17,6 @@ icr.io/db2_community/db2:12.1.2.0
 icr.io/ibm-messaging/mq:9.4.5.0-r2
 infinispan/server:10.0.1.Final
 infinispan/server:13.0.10.Final
-jboss/keycloak:16.1.1
 jiwoo/nexus:1.0
 jiwoo/simple-keyserver:1.0
 jiwoo/squid-proxy:1.0
@@ -52,6 +51,7 @@ public.ecr.aws/docker/library/python:3.11.6
 public.ecr.aws/elastic/logstash:9.3.3
 quay.io/jaegertracing/all-in-one:1.76.0
 quay.io/keycloak/keycloak:26.6.2
+quay.io/keycloak/keycloak:26.8.4
 ryanesch/acme-boulder:1.2
 seleniarm/standalone-chromium:4.8.3
 selenium/standalone-chrome:4.8.3

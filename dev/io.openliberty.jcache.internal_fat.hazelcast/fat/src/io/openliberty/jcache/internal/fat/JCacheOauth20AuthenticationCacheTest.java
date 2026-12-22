@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022, 2023 IBM Corporation and others.
+ * Copyright (c) 2022, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -133,7 +133,10 @@ public class JCacheOauth20AuthenticationCacheTest extends BaseTestCase {
         /*
          * Update the OAuth2 configuration for each server.
          */
+        String realmUrl = keycloak.getRootHttpsEndpoint() + "/realms/" + TEST_REALM;
+
         ServerConfiguration config = server1.getServerConfiguration().clone();
+        config.getVariables().getBy("name", "keycloakRealmUrl").setValue(realmUrl);
         OAuth2Login oauth2Login = config.getOAuth2Logins().get(0);
         oauth2Login.setClientSecret(keycloakClientSecret);
         oauth2Login.setAuthorizationEndpoint(keycloak.getKeycloakAdmin().getOAuth20AuthorizationEndpoint(TEST_REALM));
@@ -142,6 +145,7 @@ public class JCacheOauth20AuthenticationCacheTest extends BaseTestCase {
         updateConfigDynamically(server1, config);
 
         config = server2.getServerConfiguration().clone();
+        config.getVariables().getBy("name", "keycloakRealmUrl").setValue(realmUrl);
         oauth2Login = config.getOAuth2Logins().get(0);
         oauth2Login.setClientSecret(keycloakClientSecret);
         oauth2Login.setAuthorizationEndpoint(keycloak.getKeycloakAdmin().getOAuth20AuthorizationEndpoint(TEST_REALM));
@@ -289,7 +293,7 @@ public class JCacheOauth20AuthenticationCacheTest extends BaseTestCase {
         /*
          * Fill in the login form and submit the login request
          */
-        HtmlElement button = form.getInputByName("login");
+        HtmlElement button = form.getButtonByName("login");
 
         HtmlTextInput textField = form.getInputByName("username");
         Log.info(CLASS, methodName, "username field is: " + textField);

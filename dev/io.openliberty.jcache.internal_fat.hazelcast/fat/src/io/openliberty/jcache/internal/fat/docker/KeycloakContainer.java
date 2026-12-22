@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022 IBM Corporation and others.
+ * Copyright (c) 2022, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -12,21 +12,27 @@
  *******************************************************************************/
 package io.openliberty.jcache.internal.fat.docker;
 
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.nio.file.Files;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import org.apache.http.HttpStatus;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.Testcontainers;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
+import org.testcontainers.images.builder.Transferable;
 
 import com.ibm.websphere.simplicity.log.Log;
 
@@ -40,25 +46,26 @@ import io.openliberty.jcache.internal.fat.HttpUtils;
 public class KeycloakContainer extends GenericContainer<KeycloakContainer> {
     private Class<?> CLASS = KeycloakContainer.class;
 
-    private static final String IMAGE_NAME = "jboss/keycloak";
-    private static final String IMAGE_VERSION = "16.1.1";
+    private static final String IMAGE_NAME = "quay.io/keycloak/keycloak";
+    private static final String IMAGE_VERSION = "26.8.4";
 
     private static final int HTTP_PORT = 8080;
     private static final int HTTPS_PORT = 8443;
 
     /*
      * Defined realms for the Keycloak IDP. The default realm is a restricted word,
-     * so we create a test realm to use for tests. This prevents the word from
-     * needing to be used anywhere else other than this class.
-     *
-     * If future versions of Keycloak come pre-configured with a suitable realm
-     * name we can simply use that realm.
+     * so we rename the admin realm via KC_SPI_ADMIN_REALM and create a separate test
+     * realm to use for tests. This prevents the restricted word from needing to be
+     * used anywhere else.
      */
-    static final String DEFAULT_REALM = "master";
+    static final String DEFAULT_REALM = "primary";
     public static final String TEST_REALM = "TestRealm";
 
     public static final String ADMIN_USER = "admin";
     public static final String ADMIN_PASS = "password";
+
+    private static final String KEYSTORE_PATH_IN_CONTAINER = "/keystore.p12";
+    private static final String KEYSTORE_PASSWORD = "password";
 
     private KeycloakAdmin keycloakAdmin;
 
@@ -78,33 +85,84 @@ public class KeycloakContainer extends GenericContainer<KeycloakContainer> {
         super(imageName);
 
         /*
-         * Configure some environment variables to set the administrative user and force
-         * usage of the embedded H2 database. On some systems, the container tries to use
-         * a different database, and it will fail to start.
+         * Configure the bootstrap administrative user. The embedded H2 database is the
+         * default for start-dev, so no database configuration is needed. The admin realm
+         * is renamed because the default realm name is a restricted word.
          */
-        withEnv("KEYCLOAK_USER", ADMIN_USER);
-        withEnv("KEYCLOAK_PASSWORD", ADMIN_PASS);
-        withEnv("DB_VENDOR", "h2");
+        withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", ADMIN_USER);
+        withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", ADMIN_PASS);
+        withEnv("KC_SPI_ADMIN_REALM", DEFAULT_REALM);
+
+        /*
+         * start-dev does not generate a TLS certificate, so supply a self-signed
+         * keystore generated with the host JDK's keytool. Tests retrieve the certificate from
+         * the running server (see createTrustFromKeycloak) or use an insecure client.
+         */
+        withCopyToContainer(Transferable.of(generateKeystore()), KEYSTORE_PATH_IN_CONTAINER);
+        withCommand("start-dev",
+                    "--https-key-store-file=" + KEYSTORE_PATH_IN_CONTAINER,
+                    "--https-key-store-password=" + KEYSTORE_PASSWORD,
+                    "--hostname-strict=false");
 
         /*
          * Consume logs from the container and expose the HTTP ports.
          */
         withLogConsumer(new SimpleLogConsumer(CLASS, "KEYCLOAK"));
         withExposedPorts(HTTPS_PORT, HTTP_PORT);
-
-        /*
-         * Wait to finish startup until we get HTTP responses of 200 for the root context.
-         */
-        WaitAllStrategy strategy = new WaitAllStrategy(WaitAllStrategy.Mode.WITH_OUTER_TIMEOUT);
-        strategy.withStartupTimeout(Duration.ofMinutes(4));
-        strategy.withStrategy(Wait.forListeningPort());
-        strategy.withStrategy(Wait.forHttp("/").forPort(HTTP_PORT).forStatusCode(200));
-        waitingFor(strategy);
+        withStartupAttempts(3);
+        waitingFor(Wait.forLogMessage(".*Listening on:.*", 1)
+                       .withStartupTimeout(Duration.ofMinutes(5)));
 
         /*
          * Finally, create the administrative API instance.
          */
         keycloakAdmin = new KeycloakAdmin(this);
+    }
+
+    /**
+     * Generate a self-signed PKCS12 keystore for the Keycloak HTTPS port
+     *
+     * @return The bytes of the keystore.
+     */
+    private byte[] generateKeystore() {
+        final String methodName = "generateKeystore";
+
+        File keystoreFile = null;
+        try {
+            File dir = Files.createTempDirectory("keycloak-keystore").toFile();
+            keystoreFile = new File(dir, "keystore.p12");
+
+            String host = DockerClientFactory.instance().dockerHostIpAddress();
+            List<String> sans = new ArrayList<>(Arrays.asList("DNS:localhost", "IP:127.0.0.1"));
+            sans.add((host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+") ? "IP:" : "DNS:") + host);
+
+            String keytool = System.getProperty("java.home") + File.separator + "bin" + File.separator + "keytool";
+            List<String> cmd = Arrays.asList(keytool,
+                                             "-genkeypair",
+                                             "-alias", "keycloak",
+                                             "-keystore", keystoreFile.getAbsolutePath(),
+                                             "-storetype", "PKCS12",
+                                             "-storepass", KEYSTORE_PASSWORD,
+                                             "-keypass", KEYSTORE_PASSWORD,
+                                             "-keyalg", "RSA",
+                                             "-keysize", "2048",
+                                             "-sigalg", "SHA256withRSA",
+                                             "-validity", "30",
+                                             "-dname", "CN=localhost",
+                                             "-ext", "SAN=" + String.join(",", sans));
+            Log.info(CLASS, methodName, "Generating Keycloak keystore: " + cmd);
+
+            Runtime.getRuntime().exec(cmd.toArray(new String[0])).waitFor();
+
+            return Files.readAllBytes(keystoreFile.toPath());
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to generate the Keycloak keystore.", e);
+        } finally {
+            if (keystoreFile != null) {
+                keystoreFile.delete();
+                keystoreFile.getParentFile().delete();
+            }
+        }
     }
 
     @Override
@@ -180,7 +238,7 @@ public class KeycloakContainer extends GenericContainer<KeycloakContainer> {
      * @return The root REST HTTP endpoint.
      */
     public String getRootHttpEndpoint() {
-        return "http://" + getHost() + ":" + getRemoteHttpPort() + "/auth";
+        return "http://" + getHost() + ":" + getRemoteHttpPort();
     }
 
     /**
@@ -189,7 +247,7 @@ public class KeycloakContainer extends GenericContainer<KeycloakContainer> {
      * @return The root REST HTTPS endpoint.
      */
     public String getRootHttpsEndpoint() {
-        return "https://" + getHost() + ":" + getRemoteHttpsPort() + "/auth";
+        return "https://" + getHost() + ":" + getRemoteHttpsPort();
     }
 
     /**

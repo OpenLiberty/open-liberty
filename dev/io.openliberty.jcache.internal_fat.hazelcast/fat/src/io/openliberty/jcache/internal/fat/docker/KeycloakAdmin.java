@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022 IBM Corporation and others.
+ * Copyright (c) 2022, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -140,11 +140,15 @@ public class KeycloakAdmin {
          */
         JsonObject body = Json.createObjectBuilder()
                         .add("username", username)
-                        .add("enabled", "true")
+                        .add("enabled", true)
                         .add("email", username + "@liberty.org")
+                        .add("emailVerified", true)
+                        .add("firstName", username)
+                        .add("lastName", username)
+                        .add("requiredActions", Json.createArrayBuilder())
                         .add("credentials",
                              Json.createArrayBuilder()
-                                             .add(Json.createObjectBuilder().add("type", "password").add("value", password)))
+                                             .add(Json.createObjectBuilder().add("type", "password").add("value", password).add("temporary", false)))
                         .build();
 
         /*
