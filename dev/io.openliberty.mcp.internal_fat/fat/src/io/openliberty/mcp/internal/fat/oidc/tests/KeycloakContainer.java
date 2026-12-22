@@ -54,11 +54,11 @@ import componenttest.topology.impl.LibertyServer;
 @SuppressWarnings("resource")
 public class KeycloakContainer extends org.testcontainers.containers.GenericContainer<KeycloakContainer> {
 
-    static final String TAG = "26.6.2";
+    static final String TAG = "26.8.4";
 
     /**
      * Custom image whose Dockerfile lives in
-     * {@code io.openliberty.org.testcontainers/resources/openliberty/testcontainers/keycloak-optimized/26.6.2/Dockerfile}.
+     * {@code io.openliberty.org.testcontainers/resources/openliberty/testcontainers/keycloak-optimized/26.8.4/Dockerfile}.
      *
      * <p>The Dockerfile runs {@code kc.sh build} at image build time, so the
      * container can be started with {@code start --optimized} and skips the

@@ -1,7 +1,7 @@
 # Base image used by external users is overwritten at runtime
 # by a mirrored version from Artifactory for internal users.
 
-ARG BASE_IMAGE="quay.io/keycloak/keycloak:26.6.2"
+ARG BASE_IMAGE="quay.io/keycloak/keycloak:26.8.4"
 
 FROM ${BASE_IMAGE}
 

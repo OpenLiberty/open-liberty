@@ -41,7 +41,7 @@ wasliberty-internal-docker-local/openliberty/testcontainers/db2-krb5:12.1.2.0
 wasliberty-internal-docker-local/openliberty/testcontainers/db2-ssl:12.1.1.0
 wasliberty-internal-docker-local/openliberty/testcontainers/kdc-jdbc-server:3.0.0.3
 wasliberty-internal-docker-local/openliberty/testcontainers/kdc-security-server:3.17
-wasliberty-internal-docker-local/openliberty/testcontainers/keycloak-optimized:26.6.2
+wasliberty-internal-docker-local/openliberty/testcontainers/keycloak-optimized:26.8.4
 wasliberty-internal-docker-local/openliberty/testcontainers/keyserver-simple:3.11.6
 wasliberty-internal-docker-local/openliberty/testcontainers/ldap-kdc-server:1.0.0.1
 wasliberty-internal-docker-local/openliberty/testcontainers/ldap-server:3.17
@@ -55,4 +55,4 @@ wasliberty-internal-docker-local/openliberty/testcontainers/spnego-kdc-server:1.
 wasliberty-internal-docker-local/openliberty/testcontainers/sqlserver-ssl:2022.0.0.1-latest
 wasliberty-mcr-docker-remote/mssql/server:2022-latest
 wasliberty-quay-docker-remote/jaegertracing/all-in-one:1.76.0
-wasliberty-quay-docker-remote/keycloak/keycloak:26.6.2
+wasliberty-quay-docker-remote/keycloak/keycloak:26.8.4
