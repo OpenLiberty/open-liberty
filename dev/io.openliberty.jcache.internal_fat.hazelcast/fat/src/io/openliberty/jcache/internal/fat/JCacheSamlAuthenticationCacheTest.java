@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022, 2023 IBM Corporation and others.
+ * Copyright (c) 2022, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -416,7 +416,7 @@ public class JCacheSamlAuthenticationCacheTest extends BaseTestCase {
             button = form.getButtonByName("redirectform");
         } else {
 
-            button = form.getInputByName("login");
+            button = form.getButtonByName("login");
 
             HtmlTextInput textField = form.getInputByName("username");
             Log.info(CLASS, methodName, "username field is: " + textField);
