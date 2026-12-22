@@ -28,7 +28,7 @@ localhost/openliberty/testcontainers/db2-krb5:12.1.2.0
 localhost/openliberty/testcontainers/db2-ssl:12.1.1.0
 localhost/openliberty/testcontainers/kdc-jdbc-server:3.0.0.3
 localhost/openliberty/testcontainers/kdc-security-server:3.17
-localhost/openliberty/testcontainers/keycloak-optimized:26.6.2
+localhost/openliberty/testcontainers/keycloak-optimized:26.8.4
 localhost/openliberty/testcontainers/keyserver-simple:3.11.6
 localhost/openliberty/testcontainers/ldap-kdc-server:1.0.0.1
 localhost/openliberty/testcontainers/ldap-server:3.17
@@ -52,7 +52,7 @@ public.ecr.aws/docker/library/postgres:17-alpine
 public.ecr.aws/docker/library/python:3.11.6
 public.ecr.aws/elastic/logstash:9.3.3
 quay.io/jaegertracing/all-in-one:1.76.0
-quay.io/keycloak/keycloak:26.6.2
+quay.io/keycloak/keycloak:26.8.4
 ryanesch/acme-boulder:1.2
 seleniarm/standalone-chromium:4.8.3
 selenium/standalone-chrome:4.8.3
