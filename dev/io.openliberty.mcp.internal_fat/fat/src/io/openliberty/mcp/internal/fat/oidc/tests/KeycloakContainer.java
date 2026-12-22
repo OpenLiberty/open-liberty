@@ -52,7 +52,7 @@ import componenttest.topology.impl.LibertyServer;
 @SuppressWarnings("resource")
 public class KeycloakContainer extends org.testcontainers.containers.GenericContainer<KeycloakContainer> {
 
-    static final String TAG = "26.6.2";
+    static final String TAG = "26.8.4";
     private static final String IMAGE = "quay.io/keycloak/keycloak:" + TAG;
 
     static final String REALM = "mcp-realm";
