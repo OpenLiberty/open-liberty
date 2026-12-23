@@ -1519,4 +1519,257 @@ public class PluginGeneratorTest {
         /* rename generated file to leave a clean space for the next test, but keep the file for debug */
         testfile.renameTo(new File(testClassesDir + "/serverIOTimeoutMarksDown-default-plugin-cfg.xml"));
     }
+
+    /*
+     * DT509529: Generates plugin-cfg.xml with the given pluginConfiguration settings and returns its
+     * Config element. The file is written for real, into its own folder under the test classes
+     * directory, which is kept for debug.
+     *
+     * setCommonExpectations returns new File("") as the bundle data file and the older tests mock
+     * only plugin-cfg.xml, so the generator cannot write a file with those expectations. This helper
+     * sets up its own: a real cached file, and a write directory, so the generator writes
+     * .plugin-cfg.xml and then renames it to plugin-cfg.xml, as it does in a running server.
+     */
+    private Element generateConfigElement(Map<String, Object> settings, String folderName) throws Exception {
+        final File workDir = new File(testClassesDir, folderName);
+        workDir.mkdirs();
+        final File cachedFile = new File(workDir, "cached-PluginCfg.xml");
+        final File tempFile = new File(workDir, ".plugin-cfg.xml");
+        final File pluginFile = new File(workDir, "plugin-cfg.xml");
+        /* start clean, so the test reads only the file that this run generates */
+        cachedFile.delete();
+        tempFile.delete();
+        pluginFile.delete();
+
+        final WsResource tempResource = context.mock(WsResource.class, "tempResource-" + folderName);
+
+        context.checking(new Expectations() {
+            {
+                allowing(mockBundleContext).getBundle();
+                will(returnValue(mockBundle));
+                allowing(mockBundle).getDataFile("cached-PluginCfg.xml");
+                will(returnValue(cachedFile));
+                allowing(mockBundle).getState();
+                will(returnValue(Bundle.ACTIVE));
+
+                allowing(mockLocationAdmin).getServerName();
+                will(returnValue("SystemProvidedServerName"));
+                allowing(mockLocationAdmin).asResource(tempFile, true);
+                will(returnValue(tempResource));
+                allowing(tempResource).asFile();
+                will(returnValue(tempFile));
+                allowing(tempResource).exists();
+                will(new Action() {
+                    @Override
+                    public void describeTo(org.hamcrest.Description description) {
+                        description.appendText("reports whether the temporary plug-in file exists");
+                    }
+
+                    @Override
+                    public Object invoke(Invocation invocation) throws Throwable {
+                        return tempFile.exists();
+                    }
+                });
+
+                /* virtual host expectations, as in setCommonVHostExpectations */
+                allowing(mockBundleContext).getAllServiceReferences(null, "(&(service.factoryPid=com.ibm.ws.http.virtualhost)(|(enabled=true)(id=default_host)))");
+                will(returnValue(new ServiceReference<?>[] { mockDefVhostRef }));
+                allowing(mockDefVhostRef).getProperty("id");
+                will(returnValue("default_host"));
+                allowing(mockVhostMgr).getVirtualHosts();
+                will(returnIterator(mockDefaultHost));
+                allowing(mockDefaultHost).getName();
+                will(returnValue("default_host"));
+            }
+        });
+        setXMLGenerateExpectations();
+
+        Map<String, Object> config = new HashMap<String, Object>();
+        setDefaultConfig(config);
+        /*
+         * In a running server the metatype supplies serverIOTimeoutMarksDown=false. setDefaultConfig does not,
+         * and without it the generator stops with a NullPointerException and writes an empty file.
+         */
+        config.put("serverIOTimeoutMarksDown", Boolean.FALSE);
+        config.putAll(settings);
+
+        PluginGenerator pluginGen = new PluginGenerator(config, mockLocationAdmin, mockBundleContext);
+        pluginGen.generateXML("userSpecifiedWebserverLocation", "userSpecifiedServerName", mockWebContainer, mockSessionManager, mockVhostMgr, mockLocationAdmin, false, workDir);
+
+        /* check that the config file was created and parse its Config element */
+        assertTrue("plugin-cfg.xml should be generated in " + workDir, pluginFile.exists());
+        assertTrue("plugin-cfg.xml should not be empty", pluginFile.length() > 0);
+        Document dom = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pluginFile);
+        return dom.getDocumentElement();
+    }
+
+    /*
+     * DT509529: Counts the attributes of an element whose name matches in any letter case.
+     */
+    private int countAttributesIgnoreCase(Element element, String name) {
+        int count = 0;
+        for (int i = 0; i < element.getAttributes().getLength(); i++) {
+            if (element.getAttributes().item(i).getNodeName().equalsIgnoreCase(name)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /*
+     * DT509529: Test generation with useTLS13, pqcEnable and fipsPreferred not set
+     * Verifies that none of the attributes is written, so the web server plug-in default applies,
+     * and that no PQC warning is logged
+     */
+    @Test
+    public void testPQCAttributesNotSet() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        Element docEle = generateConfigElement(settings, "pqc-not-set");
+
+        assertFalse("UseTLS13 should not be written when not set", docEle.hasAttribute("UseTLS13"));
+        assertFalse("PQCEnable should not be written when not set", docEle.hasAttribute("PQCEnable"));
+        assertFalse("FIPSPreferred should not be written when not set", docEle.hasAttribute("FIPSPreferred"));
+        assertFalse("SRVE9105W should not be logged", outputMgr.checkForMessages("SRVE9105W"));
+        assertFalse("SRVE9106W should not be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
+
+    /*
+     * DT509529: Test generation with useTLS13, pqcEnable and fipsPreferred set to true
+     * Verifies that each attribute is written to the Config element with the value true
+     */
+    @Test
+    public void testPQCAttributesSetTrue() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("useTLS13", Boolean.TRUE);
+        settings.put("pqcEnable", Boolean.TRUE);
+        settings.put("fipsPreferred", Boolean.TRUE);
+        Element docEle = generateConfigElement(settings, "pqc-true");
+
+        assertEquals("true", docEle.getAttribute("UseTLS13"));
+        assertEquals("true", docEle.getAttribute("PQCEnable"));
+        assertEquals("true", docEle.getAttribute("FIPSPreferred"));
+        /* FIPSEnable keeps its hard-coded default */
+        assertEquals("false", docEle.getAttribute("FIPSEnable"));
+        assertFalse("SRVE9105W should not be logged", outputMgr.checkForMessages("SRVE9105W"));
+        assertFalse("SRVE9106W should not be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
+
+    /*
+     * DT509529: Test generation with useTLS13, pqcEnable and fipsPreferred set to false
+     * Verifies that each attribute is written with the value false, and that no warning is logged
+     * because PQCEnable is false together with UseTLS13
+     */
+    @Test
+    public void testPQCAttributesSetFalse() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("useTLS13", Boolean.FALSE);
+        settings.put("pqcEnable", Boolean.FALSE);
+        settings.put("fipsPreferred", Boolean.FALSE);
+        Element docEle = generateConfigElement(settings, "pqc-false");
+
+        assertEquals("false", docEle.getAttribute("UseTLS13"));
+        assertEquals("false", docEle.getAttribute("PQCEnable"));
+        assertEquals("false", docEle.getAttribute("FIPSPreferred"));
+        assertFalse("SRVE9105W should not be logged", outputMgr.checkForMessages("SRVE9105W"));
+    }
+
+    /*
+     * DT509529: Test that UseTLS13 set through extra config properties is still written when the
+     * useTLS13 attribute is not set, as documented for APAR PH17128
+     */
+    @Test
+    public void testExtraConfigPropertiesUseTLS13Kept() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.UseTLS13", "true");
+        Element docEle = generateConfigElement(settings, "pqc-extra-kept");
+
+        assertEquals("true", docEle.getAttribute("UseTLS13"));
+        assertFalse("PQCEnable should not be written when not set", docEle.hasAttribute("PQCEnable"));
+    }
+
+    /*
+     * DT509529: Test that the useTLS13 and pqcEnable attributes override the same properties from
+     * extra config properties, including a property name in another letter case
+     */
+    @Test
+    public void testPQCAttributesOverrideExtraConfigProperties() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.usetls13", "true");
+        settings.put("extraConfigProperties.0.PQCEnable", "true");
+        settings.put("useTLS13", Boolean.FALSE);
+        settings.put("pqcEnable", Boolean.FALSE);
+        Element docEle = generateConfigElement(settings, "pqc-override-extra");
+
+        assertEquals("UseTLS13 should be written once", 1, countAttributesIgnoreCase(docEle, "UseTLS13"));
+        assertEquals("false", docEle.getAttribute("UseTLS13"));
+        assertEquals("PQCEnable should be written once", 1, countAttributesIgnoreCase(docEle, "PQCEnable"));
+        assertEquals("false", docEle.getAttribute("PQCEnable"));
+    }
+
+    /*
+     * DT509529: Test the TLS 1.3 warning
+     * Verifies that SRVE9105W is logged when UseTLS13 is false and PQCEnable is not set,
+     * and that the generated attributes are not changed
+     */
+    @Test
+    public void testWarningPQCRequiresTLS13() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("useTLS13", Boolean.FALSE);
+        Element docEle = generateConfigElement(settings, "pqc-warning-tls13");
+
+        assertEquals("false", docEle.getAttribute("UseTLS13"));
+        assertFalse("PQCEnable should not be written when not set", docEle.hasAttribute("PQCEnable"));
+        assertTrue("SRVE9105W should be logged", outputMgr.checkForMessages("SRVE9105W"));
+    }
+
+    /*
+     * DT509529: Test the FIPS warning
+     * Verifies that SRVE9106W is logged when FIPSEnable and PQCEnable are true and FIPSPreferred is not set
+     */
+    @Test
+    public void testWarningFIPSWithoutFIPSPreferred() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.FIPSEnable", "true");
+        settings.put("pqcEnable", Boolean.TRUE);
+        Element docEle = generateConfigElement(settings, "pqc-warning-fips");
+
+        assertEquals("true", docEle.getAttribute("FIPSEnable"));
+        assertEquals("true", docEle.getAttribute("PQCEnable"));
+        assertFalse("FIPSPreferred should not be written when not set", docEle.hasAttribute("FIPSPreferred"));
+        assertTrue("SRVE9106W should be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
+
+    /*
+     * DT509529: Test that no FIPS warning is logged when FIPSPreferred is true
+     */
+    @Test
+    public void testNoWarningFIPSWithFIPSPreferred() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.FIPSEnable", "true");
+        settings.put("pqcEnable", Boolean.TRUE);
+        settings.put("fipsPreferred", Boolean.TRUE);
+        Element docEle = generateConfigElement(settings, "pqc-fips-preferred");
+
+        assertEquals("true", docEle.getAttribute("FIPSPreferred"));
+        assertFalse("SRVE9106W should not be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
+
+    /*
+     * DT509529: Test that no FIPS warning is logged when FIPSEnable is true and PQCEnable is not set,
+     * because only an explicit PQCEnable=true has no effect
+     */
+    @Test
+    public void testNoWarningFIPSWithPQCNotSet() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.FIPSEnable", "true");
+        Element docEle = generateConfigElement(settings, "pqc-fips-not-set");
+
+        assertEquals("true", docEle.getAttribute("FIPSEnable"));
+        assertFalse("SRVE9106W should not be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
 }
