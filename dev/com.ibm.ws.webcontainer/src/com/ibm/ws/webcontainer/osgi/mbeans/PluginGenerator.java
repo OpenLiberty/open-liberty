@@ -77,6 +77,7 @@ import com.ibm.websphere.ras.TraceComponent;
 import com.ibm.websphere.ras.annotation.Trivial;
 import com.ibm.ws.ffdc.FFDCFilter;
 import com.ibm.ws.ffdc.annotation.FFDCIgnore;
+import com.ibm.ws.kernel.productinfo.ProductInfo;
 import com.ibm.ws.kernel.service.util.JavaInfo;
 import com.ibm.ws.webcontainer.httpsession.SessionManager;
 import com.ibm.ws.webcontainer.osgi.DynamicVirtualHost;
@@ -280,7 +281,10 @@ public class PluginGenerator {
                 pcd.overrideExtraConfigProperty("UseTLS13", pcd.UseTLS13);
                 pcd.overrideExtraConfigProperty("PQCEnable", pcd.PQCEnable);
                 pcd.overrideExtraConfigProperty("FIPSPreferred", pcd.FIPSPreferred);
-                warnOnIneffectivePQCSettings(pcd);
+                /* Beta fencing: the PQC warnings are new behavior, so only log them in the beta edition */
+                if (ProductInfo.getBetaEdition()) {
+                    warnOnIneffectivePQCSettings(pcd);
+                }
 
                 for (String key : pcd.extraConfigProperties.keySet()) {
                     String value = (String) pcd.extraConfigProperties.get(key);
@@ -1882,10 +1886,15 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
                 OutboundBindStrict = (Boolean) config.get("outboundBindStrict");
             }
 
-            /* DT509529: TLS 1.3 and PQC hybrid ML-KEM key exchange properties */
-            UseTLS13 = (Boolean) config.get("useTLS13");
-            PQCEnable = (Boolean) config.get("pqcEnable");
-            FIPSPreferred = (Boolean) config.get("fipsPreferred");
+            /*
+             * DT509529: TLS 1.3 and PQC hybrid ML-KEM key exchange properties
+             * Beta fencing: Only initialize if running in beta edition, otherwise they stay null and are not written
+             */
+            if (ProductInfo.getBetaEdition()) {
+                UseTLS13 = (Boolean) config.get("useTLS13");
+                PQCEnable = (Boolean) config.get("pqcEnable");
+                FIPSPreferred = (Boolean) config.get("fipsPreferred");
+            }
 
             // populate extra properties map with default values but allow override from user config
             extraConfigProperties.put("ASDisableNagle", "false");
