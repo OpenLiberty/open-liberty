@@ -13,9 +13,11 @@ import jain.protocol.ip.sip.SipException;
 import jain.protocol.ip.sip.SipParseException;
 import jain.protocol.ip.sip.SipProvider;
 import jain.protocol.ip.sip.TransactionDoesNotExistException;
+import jain.protocol.ip.sip.header.HeaderIterator;
 import jain.protocol.ip.sip.header.HeaderParseException;
 import jain.protocol.ip.sip.header.ParametersHeader;
 import jain.protocol.ip.sip.header.ToHeader;
+import jain.protocol.ip.sip.header.ViaHeader;
 import jain.protocol.ip.sip.message.Request;
 import jain.protocol.ip.sip.message.Response;
 
@@ -23,8 +25,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.Serializable;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.LinkedList;
 import java.util.ListIterator;
 
@@ -90,6 +90,7 @@ import com.ibm.ws.sip.container.util.ThreadContextInputStream;
 import com.ibm.ws.sip.container.was.ThreadLocalStorage;
 import com.ibm.ws.sip.container.was.WebsphereInvoker;
 import com.ibm.ws.sip.properties.CoreProperties;
+import com.ibm.ws.sip.stack.util.ProxyAllowList;
 import com.ibm.ws.webcontainer.webapp.WebApp;
 /*TODO Liberty import com.ibm.ws.sip.hamanagment.util.SipClusterUtil;*/
 
@@ -252,6 +253,23 @@ public class SipRouter {
      * @param request
      */
     private void handleInitialRequest(SipServletRequestImpl request){
+    	// The stack sends responses to the top Via maddr (see Hop(ViaHeader)), so an
+    	// attacker-supplied maddr must be in the sipProxyAllowList. ASYNWORK is internal.
+    	// The check can be turned off with the checkViaMaddr custom property.
+    	if (!"ASYNWORK".equals(request.getMethod())
+    			&& ProxyAllowList.isViaMaddrChecked()
+    			&& !isTopViaMaddrAllowed(request)) {
+    		if (c_logger.isErrorEnabled()) {
+    			c_logger.error("error.mapping.to.nonexisting.siplet",
+    					Situation.SITUATION_REQUEST, new Object[]{"Top Via maddr not in sipProxyAllowList, Method=" +
+    					request.getMethod() + ", callID=" + request.getCallId(), "Unknown"});
+    		}
+    		// The 403 copies the request Vias and is routed by the top Via (maddr first,
+    		// then received), so drop the rejected maddr to keep the 403 off that host.
+    		removeTopViaMaddr(request);
+    		sendErrorResponse(request, SipServletResponse.SC_FORBIDDEN);
+    		return;
+    	}
     	//Try to locate a session in case these message is part of a
         // dialog
     	TransactionUserWrapper transactionUser = m_transactionUserTable.getTransactionUserForInboundRequest(request);
@@ -1335,6 +1353,17 @@ public class SipRouter {
         			sendErrorResponse(request, errorCode);
         			return;
         		}
+        		// The stack sends to the maddr host instead of the URI host, so a maddr
+        		// destination must also be in the sipProxyAllowList.
+        		if (!isMaddrAllowedForExternalRoute(request)) {
+        			if (c_logger.isErrorEnabled()) {
+        				c_logger.error("error.mapping.to.nonexisting.siplet",
+        						Situation.SITUATION_REQUEST, new Object[]{"External route maddr target not in sipProxyAllowList, Method=" +
+        						request.getMethod() + ", callID=" + request.getCallId(), "Unknown"});
+        			}
+        			sendErrorResponse(request, SipServletResponse.SC_FORBIDDEN);
+        			return;
+        		}
 				if (c_logger.isTraceDebugEnabled()) {
 					c_logger.traceDebug(this, "handleRequest" , "external destination found in sipProxyAllowList (" 
 						+ PropertiesStore.getInstance().getProperties().getString(CoreProperties.SIP_PROXY_ALLOW_LIST) + 
@@ -2066,7 +2095,7 @@ public class SipRouter {
      * Returns {@code true} if the given URI is a {@link SipURI} whose host:port matches
      * at least one entry in the allow list.
      * <p>
-     * Both the allow-list entry and the URI host are resolved via {@link InetAddress} so
+     * Both the allow-list entry and the URI host are resolved via {@link ProxyAllowList} so
      * that hostnames and IP addresses referring to the same machine compare equal
      * (e.g. {@code localhost} matches {@code 127.0.0.1}). If DNS resolution fails for
      * either side, the comparison falls back to a case-insensitive string match.
@@ -2101,36 +2130,8 @@ public class SipRouter {
                     "Evaluating " + label + " target host='" + targetHost + "' port=" + targetPort);
         }
 
-        // Resolve the URI host once, outside the loop.
-        InetAddress targetAddr = resolveHost(targetHost);
-
-        for (String entry : entries) {
-            entry = entry.trim();
-            if (entry.isEmpty()) continue;
-
-            int colonIdx = entry.lastIndexOf(':');
-            if (colonIdx > 0) {
-                // entry is "host:port"
-                String allowHost = entry.substring(0, colonIdx).trim();
-                String portStr   = entry.substring(colonIdx + 1).trim();
-                try {
-                    int allowPort = Integer.parseInt(portStr);
-                    int effectiveTarget = (targetPort == -1) ? (sipUri.isSecure() ? 5061 : 5060) : targetPort;
-                    if (hostsMatch(allowHost, targetHost, targetAddr) && allowPort == effectiveTarget) {
-                        return true;
-                    }
-                } catch (NumberFormatException e) {
-                    if (c_logger.isTraceDebugEnabled()) {
-                        c_logger.traceDebug(this, "isSipUriAllowed",
-                                "Skipping malformed sipProxyAllowList entry: " + entry);
-                    }
-                }
-            } else {
-                // entry is "host" only – matches any port
-                if (hostsMatch(entry, targetHost, targetAddr)) {
-                    return true;
-                }
-            }
+        if (ProxyAllowList.matches(targetHost, targetPort, sipUri.isSecure(), entries)) {
+            return true;
         }
 
         if (c_logger.isTraceDebugEnabled()) {
@@ -2142,41 +2143,120 @@ public class SipRouter {
     }
 
     /**
-     * Returns {@code true} if {@code allowHost} refers to the same network address as
-     * {@code targetHost}. Resolves both via DNS; falls back to case-insensitive string
-     * comparison if resolution fails for either side.
+     * Checks the maddr parameter of the Request-URI and all Route header URIs of the
+     * given external-route request against the sipProxyAllowList.
      *
-     * @param allowHost  the host from the allow-list entry
-     * @param targetHost the host from the SIP URI
-     * @param targetAddr pre-resolved {@link InetAddress} for {@code targetHost}, or
-     *                   {@code null} if resolution previously failed
+     * @param request the request to be checked
+     * @return false if any URI contains a maddr value that is not allowed
      */
-    private boolean hostsMatch(String allowHost, String targetHost, InetAddress targetAddr) {
-        if (allowHost.equalsIgnoreCase(targetHost)) {
-            return true;
+    private boolean isMaddrAllowedForExternalRoute(SipServletRequestImpl request) {
+        if (!isMaddrAllowed(request.getRequestURI(), "Request-URI")) {
+            return false;
         }
-        InetAddress allowAddr = resolveHost(allowHost);
-        if (allowAddr != null && targetAddr != null) {
-            return allowAddr.equals(targetAddr);
+        try {
+            ListIterator<Address> routeHeaders = request.getAddressHeaders("Route");
+            while (routeHeaders != null && routeHeaders.hasNext()) {
+                if (!isMaddrAllowed(routeHeaders.next().getURI(), "Route")) {
+                    return false;
+                }
+            }
+        } catch (ServletParseException e) {
+            if (c_logger.isTraceDebugEnabled()) {
+                c_logger.traceDebug(this, "isMaddrAllowedForExternalRoute",
+                        "Failed to parse Route headers – blocking external route for callID=" + request.getCallId());
+            }
+            return false;
         }
-        return false;
+        return true;
     }
 
     /**
-     * Resolves a hostname or IP-address literal to an {@link InetAddress}.
-     * Returns {@code null} and logs a trace message if resolution fails.
+     * Checks the maddr parameter of the given URI against the sipProxyAllowList.
+     * The stack sends the request to the maddr host instead of the URI host.
+     * 
+     * Returns true when the URI is not a SIP URI or has no maddr. Otherwise
+     * returns true only if the maddr host (with the URI port) is in the allow list.
      *
-     * @param host hostname or IP address string
+     * @param uri   the URI to check
+     * @param label label used in trace messages
      */
-    private InetAddress resolveHost(String host) {
+    private boolean isMaddrAllowed(javax.servlet.sip.URI uri, String label) {
+        if (!(uri instanceof SipURI)) {
+            return true;
+        }
+        SipURI sipUri = (SipURI) uri;
+        String maddr = sipUri.getMAddrParam();
+        if (maddr == null || maddr.isEmpty()) {
+            return true;
+        }
+
+        boolean allowed = ProxyAllowList.matches(maddr, sipUri.getPort(), sipUri.isSecure(),
+                ProxyAllowList.getEntries());
+        if (!allowed && c_logger.isTraceDebugEnabled()) {
+            c_logger.traceDebug(this, "isMaddrAllowed",
+                    label + " maddr '" + maddr + "' not found in sipProxyAllowList");
+        }
+        return allowed;
+    }
+
+    /**
+     * Removes the maddr parameter from the top Via header of the given request, so that
+     * a response built from this request is routed by received / sent-by instead.
+     *
+     * @param request the rejected incoming request
+     */
+    private void removeTopViaMaddr(SipServletRequestImpl request) {
         try {
-            return InetAddress.getByName(host);
-        } catch (UnknownHostException e) {
-            if (c_logger.isTraceDebugEnabled()) {
-                c_logger.traceDebug(this, "resolveHost",
-                        "Could not resolve host '" + host + "' – will use string comparison");
+            HeaderIterator vias = request.getRequest().getViaHeaders();
+            if (vias != null && vias.hasNext()) {
+                ((ViaHeader) vias.next()).removeMAddr();
             }
-            return null;
+        } catch (HeaderParseException e) {
+            if (c_logger.isTraceDebugEnabled()) {
+                c_logger.traceDebug(this, "removeTopViaMaddr",
+                        "Failed to parse top Via header for callID=" + request.getCallId());
+            }
+        }
+    }
+
+    /**
+     * Checks the maddr parameter of the top Via header of an incoming request against
+     * the sipProxyAllowList. 
+	 *
+     * Returns true if the top Via has no maddr. Otherwise returns true
+     * only if the maddr host (with the Via port) is in the allow list. A missing or
+     * unparsable top Via is treated as not allowed.
+     *
+     * @param request the incoming request to be checked
+     */
+    private boolean isTopViaMaddrAllowed(SipServletRequestImpl request) {
+        try {
+            HeaderIterator vias = request.getRequest().getViaHeaders();
+            if (vias == null || !vias.hasNext()) {
+                return false;
+            }
+            ViaHeader topVia = (ViaHeader) vias.next();
+            if (!topVia.hasMAddr()) {
+                return true;
+            }
+            String maddr = topVia.getMAddr();
+            if (maddr == null || maddr.isEmpty()) {
+                return true;
+            }
+
+            boolean secure = "TLS".equalsIgnoreCase(topVia.getTransport());
+            boolean allowed = ProxyAllowList.isViaMaddrAllowed(maddr, topVia.getPort(), secure);
+            if (!allowed && c_logger.isTraceDebugEnabled()) {
+                c_logger.traceDebug(this, "isTopViaMaddrAllowed",
+                        "Top Via maddr '" + maddr + "' not found in sipProxyAllowList, callID=" + request.getCallId());
+            }
+            return allowed;
+        } catch (HeaderParseException e) {
+            if (c_logger.isTraceDebugEnabled()) {
+                c_logger.traceDebug(this, "isTopViaMaddrAllowed",
+                        "Failed to parse top Via header for callID=" + request.getCallId());
+            }
+            return false;
         }
     }
 
@@ -2213,7 +2293,6 @@ public class SipRouter {
     	SipServletResponseImpl servletResponse = 
             new IncomingSipServletResponse(response, -1, provider);
        
-    	// ANAT: ???? Why ?
         servletResponse.setIsCommited(false); 
         
         EventsDispatcher.unmatchedResponseReceived(servletResponse);
