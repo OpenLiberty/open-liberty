@@ -247,7 +247,6 @@ public class McpServlet extends HttpServlet {
             case CANCELLED -> {
                 cancelRequest(transport, metrics);
             }
-            default -> throw new JSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND, List.of(String.valueOf(method + " not found")));
         }
 
     }
