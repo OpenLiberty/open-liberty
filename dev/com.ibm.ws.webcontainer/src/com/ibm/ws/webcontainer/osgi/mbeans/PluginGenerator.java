@@ -77,6 +77,7 @@ import com.ibm.websphere.ras.TraceComponent;
 import com.ibm.websphere.ras.annotation.Trivial;
 import com.ibm.ws.ffdc.FFDCFilter;
 import com.ibm.ws.ffdc.annotation.FFDCIgnore;
+import com.ibm.ws.kernel.productinfo.ProductInfo;
 import com.ibm.ws.kernel.service.util.JavaInfo;
 import com.ibm.ws.webcontainer.httpsession.SessionManager;
 import com.ibm.ws.webcontainer.osgi.DynamicVirtualHost;
@@ -271,6 +272,18 @@ public class PluginGenerator {
                         Tr.debug(tc, "Overriding TrustedProxyEnable from extra config properties with the specified value");
                     }
                     pcd.extraConfigProperties.put("TrustedProxyEnable", pcd.TrustedProxyEnable.toString());
+                }
+
+                /*
+                 * DT509529: the useTLS13, pqcEnable and fipsPreferred attributes override the same
+                 * properties from extra config properties. Attributes that are not set are not written.
+                 */
+                pcd.overrideExtraConfigProperty("UseTLS13", pcd.UseTLS13);
+                pcd.overrideExtraConfigProperty("PQCEnable", pcd.PQCEnable);
+                pcd.overrideExtraConfigProperty("FIPSPreferred", pcd.FIPSPreferred);
+                /* Beta fencing: the PQC warnings are new behavior, so only log them in the beta edition */
+                if (ProductInfo.getBetaEdition()) {
+                    warnOnIneffectivePQCSettings(pcd);
                 }
 
                 for (String key : pcd.extraConfigProperties.keySet()) {
@@ -1733,6 +1746,30 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
         }
     }
 
+    /**
+     * DT509529: Logs a warning when the Config properties that are about to be written
+     * leave the PQC hybrid ML-KEM key exchange groups with no effect. The generated file
+     * is not changed. Values are compared in any letter case, as the plug-in reads them.
+     *
+     * @param pcd the plug-in configuration data, after the attribute overrides are applied
+     */
+    private void warnOnIneffectivePQCSettings(PluginConfigData pcd) {
+        String useTLS13 = pcd.getExtraConfigProperty("UseTLS13");
+        String pqcEnable = pcd.getExtraConfigProperty("PQCEnable");
+        String fipsEnable = pcd.getExtraConfigProperty("FIPSEnable");
+        String fipsPreferred = pcd.getExtraConfigProperty("FIPSPreferred");
+
+        /* The hybrid groups need TLS 1.3: warn when TLS 1.3 is off and PQCEnable is true or not set */
+        if ("false".equalsIgnoreCase(useTLS13) && !"false".equalsIgnoreCase(pqcEnable)) {
+            Tr.warning(tc, "plugin.pqc.requires.tls13");
+        }
+
+        /* With FIPS on, PQCEnable has no effect unless FIPSPreferred is true: warn only when PQCEnable is explicitly true */
+        if ("true".equalsIgnoreCase(fipsEnable) && "true".equalsIgnoreCase(pqcEnable) && !"true".equalsIgnoreCase(fipsPreferred)) {
+            Tr.warning(tc, "plugin.pqc.fips.not.preferred");
+        }
+    }
+
     // contains config data for each plugin config file
     protected static class PluginConfigData {
         // hard-coded properties
@@ -1783,6 +1820,10 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
         protected Role roleKind = null;
         protected String OutboundInterfacesList = null;
         protected Boolean OutboundBindStrict = Boolean.FALSE;
+        /* DT509529: null when not set, so the attribute is not written and the plug-in default applies */
+        protected Boolean UseTLS13 = null;
+        protected Boolean PQCEnable = null;
+        protected Boolean FIPSPreferred = null;
 
         protected PluginConfigData() {
             // nothing
@@ -1845,6 +1886,16 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
                 OutboundBindStrict = (Boolean) config.get("outboundBindStrict");
             }
 
+            /*
+             * DT509529: TLS 1.3 and PQC hybrid ML-KEM key exchange properties
+             * Beta fencing: Only initialize if running in beta edition, otherwise they stay null and are not written
+             */
+            if (ProductInfo.getBetaEdition()) {
+                UseTLS13 = (Boolean) config.get("useTLS13");
+                PQCEnable = (Boolean) config.get("pqcEnable");
+                FIPSPreferred = (Boolean) config.get("fipsPreferred");
+            }
+
             // populate extra properties map with default values but allow override from user config
             extraConfigProperties.put("ASDisableNagle", "false");
             extraConfigProperties.put("AcceptAllContent", "false");
@@ -1872,6 +1923,47 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
                     }
                 }
             }
+        }
+
+        /**
+         * DT509529: Writes a pluginConfiguration attribute to the extra config properties
+         * under its Config attribute name. Any entry with the same name in another letter
+         * case is removed first, so the file does not get two versions of the attribute.
+         * Nothing changes when the attribute is not set.
+         *
+         * @param name  the Config attribute name, for example UseTLS13
+         * @param value the attribute value, or null when it is not set
+         */
+        protected void overrideExtraConfigProperty(String name, Boolean value) {
+            if (value == null) {
+                return;
+            }
+            for (Iterator<String> it = extraConfigProperties.keySet().iterator(); it.hasNext();) {
+                String key = it.next();
+                if (key.equalsIgnoreCase(name)) {
+                    if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                        Tr.debug(tc, "Overriding " + key + " from extra config properties with the specified value");
+                    }
+                    it.remove();
+                }
+            }
+            extraConfigProperties.put(name, value.toString());
+        }
+
+        /**
+         * DT509529: Returns the value of a Config attribute from the extra config properties,
+         * matching the name in any letter case.
+         *
+         * @param name the Config attribute name, for example FIPSEnable
+         * @return the value, or null when it is not set
+         */
+        protected String getExtraConfigProperty(String name) {
+            for (Map.Entry<String, String> entry : extraConfigProperties.entrySet()) {
+                if (entry.getKey().equalsIgnoreCase(name)) {
+                    return entry.getValue();
+                }
+            }
+            return null;
         }
 
         protected ServerClusterData createServerCluster(String cName, boolean singleServerConfig) {
@@ -1926,6 +2018,9 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
                 Tr.debug(trace, "   StashfileLocation       : " + StashfileLocation);
                 Tr.debug(trace, "   TrustedProxyEnable      : " + TrustedProxyEnable);
                 Tr.debug(trace, "   TrustedProxyGroup       : " + traceList(TrustedProxyGroup));
+                Tr.debug(trace, "   UseTLS13                : " + UseTLS13);
+                Tr.debug(trace, "   PQCEnable               : " + PQCEnable);
+                Tr.debug(trace, "   FIPSPreferred           : " + FIPSPreferred);
                 if (!extraConfigProperties.isEmpty())
                     Tr.debug(trace, "   AdditionalConfigProps   : " + extraConfigProperties.toString());
             }
