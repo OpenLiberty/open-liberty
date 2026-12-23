@@ -259,6 +259,30 @@
 			matchType="contains" />
 	</authFilter>
 
+	<authFilter id="ML-DSA-44_filter">
+		<requestUrl
+			id="myRequestUrl"
+			urlPattern="helloworld_ML-DSA-44"
+			matchType="contains" />
+	</authFilter>
+
+	<openidConnectClient
+		id="ML-DSA-44"
+		scope="openid profile"
+		clientId="client01"
+		clientSecret="{xor}LDo8LTorbm1saw=="
+		httpsRequired="false"
+		inboundPropagation="required"
+		issuerIdentifier="testIssuer,http://${fat.server.hostname}:${bvt.prop.security_1_HTTP_default}/jwt/jwkEnabled_ML-DSA-44,http://${fat.server.hostip}:${bvt.prop.security_1_HTTP_default}/jwt/jwkEnabled_ML-DSA-44,https://${fat.server.hostname}:${bvt.prop.security_1_HTTP_default.secure}/jwt/jwkEnabled_ML-DSA-44,https://${fat.server.hostip}:${bvt.prop.security_1_HTTP_default.secure}/jwt/jwkEnabled_ML-DSA-44"
+		jwkEndpointUrl="http://localhost:${bvt.prop.security_1_HTTP_default}/jwt/ibm/api/jwkEnabled_ML-DSA-44/jwk"
+		signatureAlgorithm="ML-DSA-44"
+		clockSkew="2s"
+		authFilterRef="ML-DSA-44_filter"
+	>
+	</openidConnectClient>
+
+
+
 <!--		
 	<openidConnectClient
 		id="RS384"

@@ -79,6 +79,7 @@ public class Jose4jUtil {
     private static final String SIGNATURE_ALG_HS = "HS";
     private static final String SIGNATURE_ALG_RS = "RS";
     private static final String SIGNATURE_ALG_ES = "ES";
+    private static final String SIGNATURE_ALG_MLDSA = "ML-DSA";
     private static final String SIGNATURE_ALG_NONE = "none";
     private final SSLSupport sslSupport;
     private static final JtiNonceCache jtiCache = new JtiNonceCache(); // Jose4jUil has only one instance
@@ -398,7 +399,7 @@ public class Jose4jUtil {
         if (signatureAlgorithm.startsWith(SIGNATURE_ALG_HS)) {
             //keyValue = Base64Coder.getBytes(clientConfig.getSharedKey());
             keyValue = new HmacKey(clientConfig.getSharedKey().getBytes(StandardCharsets.UTF_8));
-        } else if (signatureAlgorithm.startsWith(SIGNATURE_ALG_RS) || signatureAlgorithm.startsWith(SIGNATURE_ALG_ES)) {
+        } else if (signatureAlgorithm.startsWith(SIGNATURE_ALG_RS) || signatureAlgorithm.startsWith(SIGNATURE_ALG_ES) || signatureAlgorithm.startsWith(SIGNATURE_ALG_MLDSA)) {
             if (clientConfig.getJwkEndpointUrl() != null || clientConfig.getJsonWebKey() != null) {
                 JwKRetriever retriever = createJwkRetriever(clientConfig, signatureAlgorithm);
                 keyValue = retriever.getPublicKeyFromJwk(kid, x5t, x5tS256, "sig", clientConfig.getUseSystemPropertiesForHttpClientConnections());

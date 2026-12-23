@@ -244,7 +244,7 @@ public class JwtComponent implements JwtConfig {
         if (sigAlg == null) {
             return false;
         }
-        return (KeyAlgorithmChecker.isRSAlgorithm(sigAlg) || KeyAlgorithmChecker.isESAlgorithm(sigAlg));
+        return (KeyAlgorithmChecker.isRSAlgorithm(sigAlg) || KeyAlgorithmChecker.isESAlgorithm(sigAlg) || KeyAlgorithmChecker.isMlDsaAlgorithm(sigAlg));
     }
 
     private void initializeJwkProvider() {
