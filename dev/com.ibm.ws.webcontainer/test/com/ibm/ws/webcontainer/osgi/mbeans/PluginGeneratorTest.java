@@ -56,6 +56,7 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 
+import com.ibm.ws.kernel.productinfo.ProductInfo;
 import com.ibm.ws.webcontainer.httpsession.SessionManager;
 import com.ibm.ws.webcontainer.osgi.DynamicVirtualHost;
 import com.ibm.ws.webcontainer.osgi.DynamicVirtualHostManager;
@@ -1531,6 +1532,15 @@ public class PluginGeneratorTest {
      * .plugin-cfg.xml and then renames it to plugin-cfg.xml, as it does in a running server.
      */
     private Element generateConfigElement(Map<String, Object> settings, String folderName) throws Exception {
+        return generateConfigElement(settings, folderName, true);
+    }
+
+    /*
+     * DT509529: As generateConfigElement above, with the beta edition turned on or off. The attributes are
+     * beta fenced, so the beta edition must be on when the generator is created and when it generates the file.
+     * The original value of the beta edition property is restored afterwards.
+     */
+    private Element generateConfigElement(Map<String, Object> settings, String folderName, boolean betaEdition) throws Exception {
         final File workDir = new File(testClassesDir, folderName);
         workDir.mkdirs();
         final File cachedFile = new File(workDir, "cached-PluginCfg.xml");
@@ -1593,8 +1603,19 @@ public class PluginGeneratorTest {
         config.put("serverIOTimeoutMarksDown", Boolean.FALSE);
         config.putAll(settings);
 
-        PluginGenerator pluginGen = new PluginGenerator(config, mockLocationAdmin, mockBundleContext);
-        pluginGen.generateXML("userSpecifiedWebserverLocation", "userSpecifiedServerName", mockWebContainer, mockSessionManager, mockVhostMgr, mockLocationAdmin, false, workDir);
+        String originalBetaProperty = System.getProperty(ProductInfo.BETA_EDITION_JVM_PROPERTY);
+        try {
+            System.setProperty(ProductInfo.BETA_EDITION_JVM_PROPERTY, Boolean.toString(betaEdition));
+            PluginGenerator pluginGen = new PluginGenerator(config, mockLocationAdmin, mockBundleContext);
+            pluginGen.generateXML("userSpecifiedWebserverLocation", "userSpecifiedServerName", mockWebContainer, mockSessionManager, mockVhostMgr, mockLocationAdmin, false, workDir);
+        } finally {
+            /* restore the beta edition property so other tests are not affected */
+            if (originalBetaProperty == null) {
+                System.clearProperty(ProductInfo.BETA_EDITION_JVM_PROPERTY);
+            } else {
+                System.setProperty(ProductInfo.BETA_EDITION_JVM_PROPERTY, originalBetaProperty);
+            }
+        }
 
         /* check that the config file was created and parse its Config element */
         assertTrue("plugin-cfg.xml should be generated in " + workDir, pluginFile.exists());
@@ -1771,5 +1792,26 @@ public class PluginGeneratorTest {
 
         assertEquals("true", docEle.getAttribute("FIPSEnable"));
         assertFalse("SRVE9106W should not be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
+
+    /*
+     * DT509529: Test beta fencing
+     * Verifies that outside the beta edition the attributes are ignored and no PQC warning is logged,
+     * while UseTLS13 from extra config properties is still written as before
+     */
+    @Test
+    public void testPQCAttributesIgnoredWithoutBeta() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.UseTLS13", "false");
+        settings.put("useTLS13", Boolean.TRUE);
+        settings.put("pqcEnable", Boolean.TRUE);
+        settings.put("fipsPreferred", Boolean.TRUE);
+        Element docEle = generateConfigElement(settings, "pqc-no-beta", false);
+
+        assertEquals("UseTLS13 from extra config properties should be kept", "false", docEle.getAttribute("UseTLS13"));
+        assertFalse("PQCEnable should not be written outside beta", docEle.hasAttribute("PQCEnable"));
+        assertFalse("FIPSPreferred should not be written outside beta", docEle.hasAttribute("FIPSPreferred"));
+        assertFalse("SRVE9105W should not be logged outside beta", outputMgr.checkForMessages("SRVE9105W"));
     }
 }
