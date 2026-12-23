@@ -23,6 +23,7 @@ import io.openliberty.restfulWS30.client.fat.test.PathParamTest;
 @RunWith(Suite.class)
 @SuiteClasses({
                 ClientFeatureTest.class,
+                JvmProxyTest.class,
                 SslTest.class,
                 PathParamTest.class,
                 RegisterRestClientTest.class
