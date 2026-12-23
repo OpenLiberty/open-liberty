@@ -471,11 +471,16 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                  .header("Content-Type", VALUE_APPLICATION_JSON)
                                                  .POST(HttpRequest.BodyPublishers.ofString(addProtocolVersionToMeta(jsonBody, version)));
 
-        // From protocol version 2026-07-28 every request must carry an Mcp-Method header which matches the body
+        // From protocol version 2026-07-28 every request must carry an Mcp-Method header which matches the body,
+        // and tools/call requests must carry an Mcp-Name header which matches the tool name
         if (McpTestVersion.isMetaVersion(version)) {
             String method = extractMethod(jsonBody);
             if (method != null) {
                 builder.header(MCP_METHOD, method);
+            }
+            String toolName = extractToolName(jsonBody);
+            if (toolName != null) {
+                builder.header(MCP_NAME, encodeHeaderValue(toolName));
             }
         }
 
@@ -802,6 +807,25 @@ public class McpClient extends ExternalResource implements AutoCloseable {
     }
 
     /**
+     * Extracts the tool name from a raw {@code tools/call} JSON-RPC request body, or {@code null}
+     * if the request is not {@code tools/call} or does not contain a tool name in {@code params.name}.
+     */
+    private static String extractToolName(String jsonRequestBody) {
+        try {
+            JSONObject body = new JSONObject(jsonRequestBody);
+            String method = JsonUtil.get(body, String.class, "method");
+            String name = JsonUtil.get(body, String.class, "params", "name");
+            if (!"tools/call".equals(method) || name == null) {
+                return null;
+            }
+            return name;
+        } catch (JSONException e) {
+            // malformed body: there is no name to mirror
+            return null;
+        }
+    }
+
+    /**
      * The one place where the JSON of a response is turned into a response object, for every
      * kind of response. The response types share the constructor
      * {@code (JSONObject json, Object requestId, String protocolVersion)}.
@@ -1073,7 +1097,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
             if (!omitMcpMethod) {
                 if (mcpMethodOverride != null) {
                     builder.header(MCP_METHOD, mcpMethodOverride);
-                } else if ("2026-07-28".equals(effectiveVersion)) {
+                } else if (McpTestVersion.isMetaVersion(effectiveVersion)) {
                     String method = extractMethod(jsonRequestBody);
                     if (method != null) {
                         builder.header(MCP_METHOD, method);
@@ -1085,7 +1109,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                 }
             }
 
-            String mcpNameHeader = resolveMcpName();
+            String mcpNameHeader = resolveMcpName(effectiveVersion);
             if (mcpNameHeader != null) {
                 builder.header(MCP_NAME, mcpNameHeader);
             }
@@ -1117,8 +1141,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                     + response.statusCode() + " (expected " + expectedStatus + ")\nBody: " + response.body());
             }
 
-            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION
-                                                 : protocolVersionOverride != null ? protocolVersionOverride : protocolVersion;
+            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION : protocolVersionOverride != null ? protocolVersionOverride : protocolVersion;
 
             return new McpDetailedAuthResponse(
                                                response.statusCode(),
@@ -1131,29 +1154,22 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         /**
          * Works out the value of the {@code Mcp-Name} header, or {@code null} if the header is not to be sent.
          */
-        private String resolveMcpName() {
+        private String resolveMcpName(String effectiveVersion) {
             if (omitMcpName) {
                 return null;
             }
             if (mcpNameOverride != null) {
                 return mcpNameOverride;
             }
-            if (!"2026-07-28".equals(protocolVersionOverride)) {
+            if (!McpTestVersion.isMetaVersion(effectiveVersion)) {
                 return null;
             }
-            try {
-                JSONObject body = new JSONObject(jsonRequestBody);
-                String method = JsonUtil.get(body, String.class, "method");
-                String name = JsonUtil.get(body, String.class, "params", "name");
-                if (!"tools/call".equals(method) || name == null) {
-                    return null;
-                }
+            String name = extractToolName(jsonRequestBody);
+            if (name == null) {
+                return null;
+            }
 
-                return encodeHeaderValue(name);
-            } catch (JSONException e) {
-                // malformed body: there is no name to mirror
-                return null;
-            }
+            return encodeHeaderValue(name);
         }
     }
 
