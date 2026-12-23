@@ -35,6 +35,7 @@ import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import componenttest.topology.utils.HttpRequest;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
+import io.openliberty.mcp.internal.fat.suite.McpProtocolRepeatAction;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
 import io.openliberty.mcp.internal.fat.utils.McpClient.McpDetailedAuthResponse;
@@ -47,7 +48,7 @@ import io.openliberty.mcp.internal.fat.utils.ToolResponse;
  * repeat which runs on a beta runtime, where the equivalent tests are in {@link ProtocolVersionBetaTest}.
  */
 @RunWith(FATRunner.class)
-@SkipForRepeat(BetaRepeatAction.ID)
+@SkipForRepeat({ BetaRepeatAction.ID, McpProtocolRepeatAction.ID_2026_07_28 })
 public class ProtocolVersionTest {
 
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
