@@ -248,16 +248,6 @@ public class McpServlet extends HttpServlet {
             case CANCELLED -> {
                 cancelRequest(transport, metrics);
             }
-            default -> {
-                McpOperationRequest opReq = transport.getMcpOperationRequest();
-                McpProtocolVersion protocolVersion = opReq != null ? opReq.protocolVersion() : null;
-                if (opReq != null && opReq.id() != null && protocolVersion != null && protocolVersion.useHttp404ForMethodNotFound()) {
-                    throw new HttpAwareJSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND,
-                                                        List.of(method + " not found"),
-                                                        HttpServletResponse.SC_NOT_FOUND);
-                }
-                throw new JSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND, List.of(String.valueOf(method + " not found")));
-            }
         }
 
     }
