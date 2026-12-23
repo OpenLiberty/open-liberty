@@ -82,6 +82,13 @@
                 id="outboundInterfacesList" required="false" type="String" />
         <AD name="%plugin.outboundBindStrict.name" description="%plugin.outboundBindStrict.desc"
                 id="outboundBindStrict" required="false" type="Boolean" default="false" />
+        <!-- DT509529: no defaults, so an attribute that is not set is not written and the web server plug-in default applies -->
+        <AD name="%plugin.useTLS13.name" description="%plugin.useTLS13.desc"
+                id="useTLS13" required="false" type="Boolean" />
+        <AD name="%plugin.pqcEnable.name" description="%plugin.pqcEnable.desc"
+                id="pqcEnable" required="false" type="Boolean" />
+        <AD name="%plugin.fipsPreferred.name" description="%plugin.fipsPreferred.desc"
+                id="fipsPreferred" required="false" type="Boolean" />
     </OCD>
 
     <Designate pid="com.ibm.ws.generatePluginConfig">
