@@ -24,6 +24,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThat;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
 import java.util.Map;
 
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -180,29 +181,31 @@ public class ProtocolVersionBetaTest {
     }
 
     /**
-     * {@code notifications/initialized} does not exist in 2026-07-28, so it is treated as an unknown notification,
-     * which gets no response body.
+     * {@code notifications/initialized} and {@code notifications/cancelled} do not exist in 2026-07-28, so they are treated as unknown notifications,
+     * which get no response body.
      */
     @Test
     public void testRemovedNotificationIsIgnoredInV20260728() throws Exception {
-        String notification = """
-                        {
-                          "jsonrpc": "2.0",
-                          "method": "notifications/initialized",
-                          "params": {
-                            "_meta": {
-                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+        for (String method : List.of("notifications/initialized", "notifications/cancelled")) {
+            String notification = """
+                            {
+                              "jsonrpc": "2.0",
+                              "method": "%s",
+                              "params": {
+                                "_meta": {
+                                  "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                                }
+                              }
                             }
-                          }
-                        }
-                        """;
+                            """.formatted(method);
 
-        var response = client.callMCPRaw(notification)
-                             .protocolVersion("2026-07-28")
-                             .expectedStatus(202)
-                             .run();
+            var response = client.callMCPRaw(notification)
+                                 .protocolVersion("2026-07-28")
+                                 .expectedStatus(202)
+                                 .run();
 
-        assertTrue("Expected no response body but was: " + response.body(), response.body() == null || response.body().isBlank());
+            assertTrue("Expected no response body for " + method + " but was: " + response.body(), response.body() == null || response.body().isBlank());
+        }
     }
 
     /**
@@ -241,23 +244,25 @@ public class ProtocolVersionBetaTest {
                         }
                         """, pingResponse, true);
 
-        String notification = """
-                        {
-                          "jsonrpc": "2.0",
-                          "method": "notifications/initialized",
-                          "params": {
-                            "_meta": {
-                              "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+        for (String method : List.of("notifications/initialized", "notifications/cancelled")) {
+            String notification = """
+                            {
+                              "jsonrpc": "2.0",
+                              "method": "%s",
+                              "params": {
+                                "_meta": {
+                                  "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                                }
+                              }
                             }
-                          }
-                        }
-                        """;
-        var notificationResponse = client.callMCPRaw(notification)
-                                         .protocolVersion("2026-07-28")
-                                         .expectedStatus(202)
-                                         .run();
-        assertTrue("Expected no response body but was: " + notificationResponse.body(),
-                   notificationResponse.body() == null || notificationResponse.body().isBlank());
+                            """.formatted(method);
+            var notificationResponse = client.callMCPRaw(notification)
+                                             .protocolVersion("2026-07-28")
+                                             .expectedStatus(202)
+                                             .run();
+            assertTrue("Expected no response body for " + method + " but was: " + notificationResponse.body(),
+                       notificationResponse.body() == null || notificationResponse.body().isBlank());
+        }
     }
 
     /**

@@ -1151,7 +1151,7 @@ public class McpOperationRequestParserTest {
     @Test
     public void testParseOtherMethodsStillExistIn20260728() throws Exception {
         betaProperty.set(true);
-        for (var method : List.of(TOOLS_CALL, TOOLS_LIST, CANCELLED)) {
+        for (var method : List.of(TOOLS_CALL, TOOLS_LIST)) {
             var partialRequest = parser.preParse(requestFor(method.getMethodName(), V_2026_07_28.getVersion()));
             assertEquals("method", method, parser.parse(partialRequest).method());
         }
@@ -1164,8 +1164,9 @@ public class McpOperationRequestParserTest {
         assertTrue("initialize should be supported for a null protocol version", INITIALIZE.isSupportedIn(null));
         assertTrue("ping should be supported for a null protocol version", PING.isSupportedIn(null));
         assertFalse("notifications/initialized should not be supported for a null protocol version", INITIALIZED.isSupportedIn(null));
+        assertFalse("notifications/cancelled should not be supported for a null protocol version", CANCELLED.isSupportedIn(null));
 
-        for (var method : List.of(INITIALIZE, INITIALIZED, PING)) {
+        for (var method : List.of(INITIALIZE, INITIALIZED, CANCELLED, PING)) {
             assertFalse(method + " should be unsupported in 2026-07-28", method.isSupportedIn(V_2026_07_28));
         }
     }

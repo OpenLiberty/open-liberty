@@ -25,7 +25,7 @@ public enum RequestMethod {
     TOOLS_LIST("tools/list", MethodType.REQUEST, anyVersion()),
     INITIALIZE("initialize", MethodType.PRE_INIT_REQUEST, lessThan(V_2026_07_28)),
     INITIALIZED("notifications/initialized", MethodType.NOTIFICATION, lessThan(V_2026_07_28)),
-    CANCELLED("notifications/cancelled", MethodType.NOTIFICATION, anyVersion()),
+    CANCELLED("notifications/cancelled", MethodType.NOTIFICATION, lessThan(V_2026_07_28)),
     PING("ping", MethodType.PRE_INIT_REQUEST, lessThan(V_2026_07_28)),
     SERVER_DISCOVER("server/discover", MethodType.REQUEST, atLeast(V_2026_07_28));
 
