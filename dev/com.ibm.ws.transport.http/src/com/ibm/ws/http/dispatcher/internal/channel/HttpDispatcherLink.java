@@ -44,6 +44,7 @@ import com.ibm.ws.http.channel.internal.inbound.HttpInboundChannel;
 import com.ibm.ws.http.channel.internal.inbound.HttpInboundLink;
 import com.ibm.ws.http.channel.internal.inbound.HttpInboundServiceContextImpl;
 import com.ibm.ws.http.channel.internal.inbound.HttpInputStreamImpl;
+import com.ibm.ws.http.channel.internal.inbound.H2SealedBodyInput;
 import com.ibm.ws.http.dispatcher.classify.DecoratedExecutorThread;
 import com.ibm.ws.http.dispatcher.internal.HttpDispatcher;
 import com.ibm.ws.http.internal.VirtualHostImpl;
@@ -58,6 +59,7 @@ import com.ibm.ws.http.netty.NettyVirtualConnectionImpl;
 import com.ibm.ws.http.netty.message.BodyQueue;
 import com.ibm.ws.http.netty.message.NettyRequestMessage;
 import com.ibm.ws.http.netty.pipeline.HttpPipelineInitializer;
+import com.ibm.ws.http.channel.internal.h2spool.H2CompletedSpoolRequest;
 import com.ibm.ws.http.netty.pipeline.RemoteIpHandler;
 import com.ibm.ws.http.netty.pipeline.inbound.read.ExchangeLifecycle;
 import com.ibm.ws.http.netty.pipeline.inbound.read.ReadFlowHandler;
@@ -270,14 +272,14 @@ public class HttpDispatcherLink extends InboundApplicationLink implements HttpIn
 
         this.request = new HttpRequestImpl(HttpDispatcher.useEE7Streams());
         this.response = new HttpResponseImpl(this);
-        this.request.init(isc);
+        this.request.init(isc, requestMetadata.isHttp2() && headers instanceof H2CompletedSpoolRequest);
 
         final boolean chunked = HttpUtil.isTransferEncodingChunked(headers);
         final long cl = HttpUtil.getContentLength(headers, -1);
         final boolean expect100 = HttpUtil.is100ContinueExpected(headers);
         final boolean hasBody = chunked || cl > 0;
 
-        if (!(hasBody || expect100)) {
+        if (!(hasBody || expect100) && !requestMetadata.isHttp2()) {
             this.isc.setBodyComplete();
             if (TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
                 Tr.debug(tc, "initStreaming: request has no body; wait for LastHttpContent");
@@ -304,6 +306,13 @@ public class HttpDispatcherLink extends InboundApplicationLink implements HttpIn
         // drainAndRelease() runs on the event loop (mutual exclusion with enqueueRetained).
         HttpInputStreamImpl body = (this.request != null) ? this.request.getBody() : null;
         BodyQueue bodyQueue = (body != null) ? body.getBodyQueue() : null;
+        if (body instanceof H2SealedBodyInput) {
+            ((H2SealedBodyInput) body).closeSealedBodyAsync().whenComplete((unused, failure) -> {
+                if (failure != null && TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled()) {
+                    Tr.debug(tc, "Failed to close sealed HTTP/2 request body", failure);
+                }
+            });
+        }
 
         if (!this.isc.isBodyComplete()) {
             if (shouldDrainRequestBodyBeforeNettyClose(e)) {
