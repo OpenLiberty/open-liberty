@@ -33,10 +33,12 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.skyscreamer.jsonassert.JSONCompareMode.STRICT;
 
@@ -68,7 +70,6 @@ import io.openliberty.mcp.internal.requests.ImplementationInfoImpl;
 import io.openliberty.mcp.internal.requests.RequestId;
 import io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser;
 import io.openliberty.mcp.internal.sessions.McpSession;
-import io.openliberty.mcp.internal.sessions.McpSessionId;
 import io.openliberty.mcp.internal.sessions.McpSessionStore;
 import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
@@ -159,10 +160,8 @@ public class McpOperationRequestParserTest {
                         """;
         var req = validRequestFor(json);
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("requestTo", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
         assertEquals("requestId", new RequestId("5"), partialRequest.id());
@@ -211,9 +210,8 @@ public class McpOperationRequestParserTest {
         var req = new MockHttpServletRequest(json);
         req.addHeader(ACCEPT, ACCEPT_VALUE); // No protocol version header for initialize
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_03_26, partialRequest.protocolVersion());
-        assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("requestTo", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
         assertEquals("requestId", new RequestId("5"), partialRequest.id());
@@ -258,10 +256,8 @@ public class McpOperationRequestParserTest {
         req.addHeader(MCP_SESSION_ID_HEADER, "badValue3");
 
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", "badValue1", partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", null, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertEquals("sessionId", new McpSessionId("badValue3"), partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
         assertEquals("requestId", new RequestId("1"), partialRequest.id());
@@ -281,10 +277,8 @@ public class McpOperationRequestParserTest {
         req.addHeader(ACCEPT, ACCEPT_VALUE);
 
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_03_26, partialRequest.protocolVersion());
-        assertNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
         assertEquals("requestId", new RequestId("1"), partialRequest.id());
@@ -302,10 +296,8 @@ public class McpOperationRequestParserTest {
                         """;
         var req = validRequestFor(json);
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
         assertEquals("requestId", RequestId.UNPARSABLE, partialRequest.id());
@@ -323,10 +315,8 @@ public class McpOperationRequestParserTest {
                         """;
         var req = validRequestFor(json);
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
         assertEquals("requestId", RequestId.UNPARSABLE, partialRequest.id());
@@ -343,10 +333,8 @@ public class McpOperationRequestParserTest {
                         """;
         var req = validRequestFor(json);
         var partialRequest = parser.preParse(req);
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
         assertNull("requestId", partialRequest.id());
@@ -362,11 +350,10 @@ public class McpOperationRequestParserTest {
                             "method": "ping"
                         }
                         """;
-        var partialRequest = parser.preParse(validRequestFor(json));
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        var req = validRequestFor(json);
+        var partialRequest = parser.preParse(req);
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
         assertEquals("requestId", RequestId.UNPARSABLE, partialRequest.id());
@@ -381,11 +368,10 @@ public class McpOperationRequestParserTest {
                             "id": "1"
                         }
                         """;
-        var partialRequest = parser.preParse(validRequestFor(json));
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        var req = validRequestFor(json);
+        var partialRequest = parser.preParse(req);
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
         assertEquals("requestId", RequestId.UNPARSABLE, partialRequest.id());
@@ -401,11 +387,10 @@ public class McpOperationRequestParserTest {
                             "method": ""
                         }
                         """;
-        var partialRequest = parser.preParse(validRequestFor(json));
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        var req = validRequestFor(json);
+        var partialRequest = parser.preParse(req);
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
         assertThat("parseException", partialRequest.parseException(), exception().ofType(JSONRPCException.class));
         assertEquals("requestId", RequestId.UNPARSABLE, partialRequest.id());
@@ -421,11 +406,10 @@ public class McpOperationRequestParserTest {
                             "method": "not/a/method"
                         }
                         """;
-        var partialRequest = parser.preParse(validRequestFor(json));
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        var req = validRequestFor(json);
+        var partialRequest = parser.preParse(req);
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         JSONAssert.assertEquals("TO", json, jsonb.toJson(partialRequest.requestTo()), STRICT);
         assertNull("parseException", partialRequest.parseException());
         assertEquals("requestId", new RequestId("1"), partialRequest.id());
@@ -441,11 +425,10 @@ public class McpOperationRequestParserTest {
                             "method": "ping"
                         }
                         """;
-        var partialRequest = parser.preParse(validRequestFor(json));
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        var req = validRequestFor(json);
+        var partialRequest = parser.preParse(req);
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
-        assertNotNull("protocolVersionHeader", partialRequest.protocolVersionHeader());
-        assertNull("sessionId", partialRequest.sessionId());
         assertNull("TO", partialRequest.requestTo());
 
         // Presence of parseException here shows that id was treated as invalid rather than missing
@@ -746,8 +729,9 @@ public class McpOperationRequestParserTest {
 
     @Test
     public void testPreParseMalformedJson() throws IOException {
-        var partialRequest = parser.preParse(validRequestFor("{ this is not json"));
-        assertEquals("acceptHeader", ACCEPT_VALUE, partialRequest.acceptHeader());
+        var req = validRequestFor("{ this is not json");
+        var partialRequest = parser.preParse(req);
+        assertSame("httpRequest", req, partialRequest.httpRequest());
         assertEquals("protocolVersion", V_2025_11_25, partialRequest.protocolVersion());
         assertNull("requestTo", partialRequest.requestTo());
         assertThat(partialRequest.parseException(), exception().ofType(JSONRPCException.class)
@@ -1042,6 +1026,7 @@ public class McpOperationRequestParserTest {
                             "id": "5",
                             "method": "%s",
                             "params": {
+                                "name": "echo",
                                 "_meta": {
                                     "io.modelcontextprotocol/protocolVersion": "%s",
                                     "io.modelcontextprotocol/clientCapabilities": {}
@@ -1064,13 +1049,33 @@ public class McpOperationRequestParserTest {
         return req;
     }
 
+    private MockHttpServletRequest notificationFor(String method, String protocolVersion) {
+        String json = """
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "%s",
+                            "params": {
+                                "_meta": {
+                                    "io.modelcontextprotocol/protocolVersion": "%s",
+                                    "io.modelcontextprotocol/clientCapabilities": {}
+                                }
+                            }
+                        }
+                        """.formatted(method, protocolVersion);
+        var req = new MockHttpServletRequest(json);
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, protocolVersion);
+        return req;
+    }
+
     @Test
     public void testParseMethodsRemovedIn20260728AreNotFound() throws Exception {
         betaProperty.set(true);
         for (String method : List.of("initialize", "notifications/initialized", "ping")) {
             var partialRequest = parser.preParse(requestFor(method, V_2026_07_28.getVersion()));
-            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
                                                                         .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                        .and(hasProperty("statusCode", equalTo(SC_NOT_FOUND)))
                                                                         .and(hasProperty("data", equalTo(List.of(method + " not found")))));
         }
     }
@@ -1082,9 +1087,42 @@ public class McpOperationRequestParserTest {
         // The method must be reported as not found, not as a missing session
         for (String method : List.of("initialize", "notifications/initialized", "ping")) {
             var partialRequest = parser.preParse(requestFor(method, V_2026_07_28.getVersion()));
-            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
-                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND))));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                        .and(hasProperty("statusCode", equalTo(SC_NOT_FOUND))));
         }
+    }
+
+    @Test
+    public void testParseUnknownMethodIn20260728Returns404() throws Exception {
+        betaProperty.set(true);
+        var partialRequest = parser.preParse(requestFor("not/a/method", V_2026_07_28.getVersion()));
+        assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                    .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                    .and(hasProperty("statusCode", equalTo(SC_NOT_FOUND)))
+                                                                    .and(hasProperty("data", equalTo(List.of("not/a/method not found")))));
+    }
+
+    @Test
+    public void testParseUnknownMethodInEarlierVersionsDoesNotReturn404() throws Exception {
+        betaProperty.set(true);
+        for (var version : List.of(V_2025_03_26, V_2025_06_18, V_2025_11_25)) {
+            var partialRequest = parser.preParse(requestFor("not/a/method", version.getVersion()));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+                                                                        .and(not(instanceOf(HttpAwareJSONRPCException.class)))
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                        .and(hasProperty("data", equalTo(List.of("not/a/method not found")))));
+        }
+    }
+
+    @Test
+    public void testParseUnknownNotificationIn20260728DoesNotReturn404() throws Exception {
+        betaProperty.set(true);
+        var partialRequest = parser.preParse(notificationFor("notifications/initialized", V_2026_07_28.getVersion()));
+        assertThrows(() -> parser.parse(partialRequest), exception().ofType(JSONRPCException.class)
+                                                                    .and(not(instanceOf(HttpAwareJSONRPCException.class)))
+                                                                    .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.METHOD_NOT_FOUND)))
+                                                                    .and(hasProperty("data", equalTo(List.of("notifications/initialized not found")))));
     }
 
     @Test
@@ -1113,7 +1151,7 @@ public class McpOperationRequestParserTest {
     @Test
     public void testParseOtherMethodsStillExistIn20260728() throws Exception {
         betaProperty.set(true);
-        for (var method : List.of(TOOLS_CALL, TOOLS_LIST, CANCELLED)) {
+        for (var method : List.of(TOOLS_CALL, TOOLS_LIST)) {
             var partialRequest = parser.preParse(requestFor(method.getMethodName(), V_2026_07_28.getVersion()));
             assertEquals("method", method, parser.parse(partialRequest).method());
         }
@@ -1126,8 +1164,9 @@ public class McpOperationRequestParserTest {
         assertTrue("initialize should be supported for a null protocol version", INITIALIZE.isSupportedIn(null));
         assertTrue("ping should be supported for a null protocol version", PING.isSupportedIn(null));
         assertFalse("notifications/initialized should not be supported for a null protocol version", INITIALIZED.isSupportedIn(null));
+        assertFalse("notifications/cancelled should not be supported for a null protocol version", CANCELLED.isSupportedIn(null));
 
-        for (var method : List.of(INITIALIZE, INITIALIZED, PING)) {
+        for (var method : List.of(INITIALIZE, INITIALIZED, CANCELLED, PING)) {
             assertFalse(method + " should be unsupported in 2026-07-28", method.isSupportedIn(V_2026_07_28));
         }
     }
@@ -1144,6 +1183,130 @@ public class McpOperationRequestParserTest {
         for (var version : List.of(V_2025_03_26, V_2025_06_18, V_2025_11_25)) {
             assertFalse("server/discover should be unsupported in " + version, SERVER_DISCOVER.isSupportedIn(version));
         }
+    }
+
+    private static MockHttpServletRequest requestWithoutProtocolHeader(String method) {
+        var req = new MockHttpServletRequest("""
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "5",
+                            "method": "%s"
+                        }
+                        """.formatted(method));
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        return req;
+    }
+
+    private static MockHttpServletRequest notificationWithoutProtocolHeader(String method) {
+        var req = new MockHttpServletRequest("""
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "%s"
+                        }
+                        """.formatted(method));
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        return req;
+    }
+
+    private static MockHttpServletRequest withoutProtocolHeaderWithMetaVersion(String method, boolean notification) {
+        var req = new MockHttpServletRequest("""
+                        {
+                            "jsonrpc": "2.0",
+                            %s
+                            "method": "%s",
+                            "params": {
+                                "_meta": {
+                                    "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+                                }
+                            }
+                        }
+                        """.formatted(notification ? "" : "\"id\": \"5\",", method));
+        req.addHeader(ACCEPT, ACCEPT_VALUE);
+        return req;
+    }
+
+    @Test
+    public void testParseWithoutProtocolHeaderButWithMetaVersionIsRejected() throws Exception {
+        betaProperty.set(true);
+        // Only 2026-07-28 is accepted, so no accepted version has these methods and they need the header
+        setupWithConfig(MockMcpConfig.createStateless().setMinProtocolVersion(V_2026_07_28));
+        for (var method : List.of("initialize", "ping", "notifications/initialized")) {
+            var partialRequest = parser.preParse(withoutProtocolHeaderWithMetaVersion(method, method.startsWith("notifications/")));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION)))
+                                                                        .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+        }
+    }
+
+    @Test
+    public void testParseHandshakeRequestsWithoutProtocolHeaderButWithMetaVersionAreAllowedWhenOlderVersionAccepted() throws Exception {
+        betaProperty.set(true);
+        // An accepted version has initialize and ping, so they are allowed without the header, whatever the body says
+        setupWithConfig(MockMcpConfig.createStateless().setMinProtocolVersion(V_2025_06_18));
+        for (var method : List.of("initialize", "ping")) {
+            var partialRequest = parser.preParse(withoutProtocolHeaderWithMetaVersion(method, false));
+            assertEquals(method, RequestMethod.getForMethodName(method), parser.parse(partialRequest).method());
+        }
+    }
+
+    @Test
+    public void testParseHandshakeRequestsWithoutProtocolHeaderWhenOnly20260728AcceptedAreRejected() throws Exception {
+        betaProperty.set(true);
+        for (var stateless : List.of(true, false)) {
+            setupWithConfig(MockMcpConfig.createStateless().setStateless(stateless).setMinProtocolVersion(V_2026_07_28));
+            // A client sends no header before a version is negotiated, so 2025-03-26 is assumed. It is not accepted
+            // and no accepted version has the handshake, so the request is rejected with HTTP 400 and the error
+            // lists the supported versions.
+            for (var method : List.of("initialize", "ping")) {
+                var partialRequest = parser.preParse(requestWithoutProtocolHeader(method));
+                assertThrows(() -> parser.parse(partialRequest),
+                             exception().ofType(HttpAwareJSONRPCException.class)
+                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION)))
+                                        .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST)))
+                                        .and(hasProperty("data", equalTo(Map.of("supported", List.of("2026-07-28"),
+                                                                                "requested", "2025-03-26")))));
+            }
+        }
+    }
+
+    @Test
+    public void testParseInitializedNotificationWithoutProtocolHeaderWhenOnly20260728AcceptedIsRejected() throws Exception {
+        betaProperty.set(true);
+        for (var stateless : List.of(true, false)) {
+            setupWithConfig(MockMcpConfig.createStateless().setStateless(stateless).setMinProtocolVersion(V_2026_07_28));
+            // A notification always needs the header, so it is rejected like any other request without a usable version
+            var partialRequest = parser.preParse(notificationWithoutProtocolHeader("notifications/initialized"));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION)))
+                                                                        .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+        }
+    }
+
+    @Test
+    public void testParseOtherMethodsWithoutProtocolHeaderWhenOnly20260728AcceptedAreRejected() throws Exception {
+        betaProperty.set(true);
+        setupWithConfig(MockMcpConfig.createStateless().setMinProtocolVersion(V_2026_07_28));
+        // Only the methods which no accepted version has are treated specially: any other method still needs a version
+        for (var method : List.of("tools/list", "notifications/cancelled", "unknownMethod")) {
+            var partialRequest = parser.preParse(requestWithoutProtocolHeader(method));
+            assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                        .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION))));
+        }
+    }
+
+    @Test
+    public void testParseHandshakeMethodsWithoutProtocolHeaderWhenOlderVersionAcceptedAreAvailable() throws Exception {
+        betaProperty.set(true);
+        // 2025-11-25 is accepted, so initialize and ping still exist without the header
+        setupWithConfig(MockMcpConfig.createStateless().setMinProtocolVersion(V_2025_11_25));
+        for (var method : List.of("initialize", "ping")) {
+            var partialRequest = parser.preParse(requestWithoutProtocolHeader(method));
+            assertEquals(method, RequestMethod.getForMethodName(method), parser.parse(partialRequest).method());
+        }
+        // An accepted version has this notification, so without the header it is rejected
+        var partialRequest = parser.preParse(notificationWithoutProtocolHeader("notifications/initialized"));
+        assertThrows(() -> parser.parse(partialRequest), exception().ofType(HttpAwareJSONRPCException.class)
+                                                                    .and(hasProperty("errorCode", equalTo(JSONRPCErrorCode.UNSUPPORTED_PROTOCOL_VERSION))));
     }
 
     @Test
@@ -1174,6 +1337,8 @@ public class McpOperationRequestParserTest {
 
     @Test
     public void testParseInitializeWithMismatchedMethodHeader() throws Exception {
+        betaProperty.set(true);
+
         var req = new MockHttpServletRequest("""
                         {
                             "jsonrpc": "2.0",
@@ -1474,6 +1639,8 @@ public class McpOperationRequestParserTest {
 
     @Test
     public void testParseMismatchedMcpMethodHeaderForOlderProtocolVersion() throws IOException {
+        betaProperty.set(true);
+
         String json = """
                         {
                             "jsonrpc": "2.0",

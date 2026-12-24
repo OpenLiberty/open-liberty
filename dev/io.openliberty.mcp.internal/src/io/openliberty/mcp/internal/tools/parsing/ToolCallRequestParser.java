@@ -9,6 +9,8 @@
  *******************************************************************************/
 package io.openliberty.mcp.internal.tools.parsing;
 
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_NAME_HEADER;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -23,6 +25,7 @@ import com.ibm.websphere.ras.TraceComponent;
 import com.ibm.ws.ffdc.annotation.FFDCIgnore;
 
 import io.openliberty.mcp.internal.ConverterRegistry;
+import io.openliberty.mcp.internal.HeaderValidation;
 import io.openliberty.mcp.internal.McpInternal;
 import io.openliberty.mcp.internal.McpTransport;
 import io.openliberty.mcp.internal.ToolMetadata;
@@ -84,6 +87,9 @@ public class ToolCallRequestParser {
 
     public ToolCallRequest parse(McpOperationRequest opRequest, ToolCallPartialRequest partialToolCallRequest, McpTransport transport) {
         ToolCallRequestTO requestTO = CommonParser.parseParamsTransferObject(jsonb, opRequest.args(), ToolCallRequestTO.class);
+
+        // Check the Mcp-Name header matches the tool name in the body, before the tool is looked up
+        HeaderValidation.validateEncodedHeader(opRequest.protocolVersion(), opRequest.httpRequest(), MCP_NAME_HEADER, requestTO.name(), "header.mismatch.name");
 
         // Check tool exists
         ToolMetadata tool = partialToolCallRequest.tool();

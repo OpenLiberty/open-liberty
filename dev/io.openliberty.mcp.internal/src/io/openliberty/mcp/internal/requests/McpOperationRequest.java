@@ -21,22 +21,25 @@ import io.openliberty.mcp.internal.McpProtocolVersion;
 import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.sessions.McpSession;
 import jakarta.json.JsonObject;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * A request to run an MCP Operation,
  *
+ * @param httpRequest the HTTP request, which provides access to every header so that later parsers can validate the headers they need
  * @param method the method being called, or the notification being delivered
  * @param protocolVersion the protocol version used for the request, may be {@code null} for a {@link RequestMethod#isPreInit() pre-init} request
  * @param id the request id, {@code null} for a notification
  * @param session the session, {@code null} if there's no associated session
  * @param args the unparsed method arguments object. May be empty if no args provided, but not {@code null}
  * @param clientInfo the client info for the request, which comes from the session or from the request {@code _meta} depending on the protocol version.
- *            {@link ImplementationInfoImpl#UNKNOWN} if it is not available.
+ *     {@link ImplementationInfoImpl#UNKNOWN} if it is not available.
  * @param clientCapabilities the client capabilities for the request, which come from the session or from the request {@code _meta} depending on the protocol version.
- *            Empty if they are not available.
+ *     Empty if they are not available.
  */
 @Trivial
-public record McpOperationRequest(RequestMethod method,
+public record McpOperationRequest(HttpServletRequest httpRequest,
+                                  RequestMethod method,
                                   McpProtocolVersion protocolVersion,
                                   RequestId id,
                                   McpSession session,
@@ -45,6 +48,7 @@ public record McpOperationRequest(RequestMethod method,
                                   Map<String, Object> clientCapabilities) {
 
     public McpOperationRequest {
+        requireNonNull(httpRequest, "httpRequest is required");
         requireNonNull(method, "method is required");
         if (!method.isPreInit()) {
             requireNonNull(protocolVersion, "protocolVersion is required");

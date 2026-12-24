@@ -37,6 +37,7 @@ import io.openliberty.mcp.internal.Capabilities.ServerCapabilities;
 import io.openliberty.mcp.internal.config.McpConfig;
 import io.openliberty.mcp.internal.encoders.EncoderRegistries;
 import io.openliberty.mcp.internal.encoders.EncoderRegistry;
+import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpResponseException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
@@ -247,7 +248,16 @@ public class McpServlet extends HttpServlet {
             case CANCELLED -> {
                 cancelRequest(transport, metrics);
             }
-            default -> throw new JSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND, List.of(String.valueOf(method + " not found")));
+            default -> {
+                McpOperationRequest opReq = transport.getMcpOperationRequest();
+                McpProtocolVersion protocolVersion = opReq != null ? opReq.protocolVersion() : null;
+                if (opReq != null && opReq.id() != null && protocolVersion != null && protocolVersion.useHttp404ForMethodNotFound()) {
+                    throw new HttpAwareJSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND,
+                                                        List.of(method + " not found"),
+                                                        HttpServletResponse.SC_NOT_FOUND);
+                }
+                throw new JSONRPCException(JSONRPCErrorCode.METHOD_NOT_FOUND, List.of(String.valueOf(method + " not found")));
+            }
         }
 
     }

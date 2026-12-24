@@ -10,10 +10,15 @@
 package io.openliberty.mcp.internal.test.requests;
 
 import static io.openliberty.mcp.internal.McpProtocolVersion.V_2025_11_25;
+import static io.openliberty.mcp.internal.McpProtocolVersion.V_2026_07_28;
+import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.HEADER_MISMATCH;
 import static io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode.INVALID_PARAMS;
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_METHOD_HEADER;
+import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_NAME_HEADER;
 import static io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser.MCP_PROTOCOL_VERSION_HEADER;
 import static io.openliberty.mcp.internal.test.exception.ExceptionAssertions.assertThrows;
 import static io.openliberty.mcp.internal.test.exception.ExceptionAssertions.exception;
+import static jakarta.servlet.http.HttpServletResponse.SC_BAD_REQUEST;
 import static jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN;
 import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 import static org.hamcrest.Matchers.contains;
@@ -26,12 +31,15 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mcpjava.server.tools.Tool;
 import org.mcpjava.server.tools.ToolArg;
@@ -48,6 +56,7 @@ import io.openliberty.mcp.internal.requests.McpOperationRequest;
 import io.openliberty.mcp.internal.requests.parsing.McpOperationRequestParser;
 import io.openliberty.mcp.internal.schemas.SchemaRegistry;
 import io.openliberty.mcp.internal.sessions.McpSessionStore;
+import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
 import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 import io.openliberty.mcp.internal.testutils.MockHttpServletResponse;
 import io.openliberty.mcp.internal.testutils.MockMcpConfig;
@@ -66,6 +75,9 @@ public class ToolCallRequestParserTest {
     private static final String ACCEPT_VALUE = "application/json,text/event-stream";
     private static final long TRANSPORT_TIMEOUT_MS = 30000;
     private static final Jsonb jsonb = TestUtils.createJsonb();
+
+    @Rule
+    public BetaPropertyRule betaProperty = new BetaPropertyRule();
 
     private McpOperationRequestParser requestParser;
     private ToolCallRequestParser toolCallParser;
@@ -280,6 +292,292 @@ public class ToolCallRequestParserTest {
                      exception().ofType(JSONRPCException.class)
                                 .and(hasProperty("errorCode", equalTo(INVALID_PARAMS)))
                                 .and(hasProperty("data", contains("Method notATool not found"))));
+    }
+
+    // ---------------
+    // Mcp-Name header tests
+    // ---------------
+
+    private static String base64Sentinel(String value) {
+        return "=?base64?" + Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) + "?=";
+    }
+
+    @Test
+    public void testMcpNameMatchingBodyAcceptedFor20260728() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        var echoTool = addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              "io.modelcontextprotocol/clientCapabilities": {}
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, "echo");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        var toolCallRequest = toolCallParser.parse(opRequest, partialToolCallRequest, null);
+        assertEquals("tool", echoTool, toolCallRequest.tool());
+    }
+
+    @Test
+    public void testMcpNameBase64EncodedMatchingBodyAcceptedFor20260728() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        var echoTool = addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              "io.modelcontextprotocol/clientCapabilities": {}
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, base64Sentinel("echo"));
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        var toolCallRequest = toolCallParser.parse(opRequest, partialToolCallRequest, null);
+        assertEquals("tool", echoTool, toolCallRequest.tool());
+    }
+
+    @Test
+    public void testMissingMcpNameRejectedFor20260728() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              "io.modelcontextprotocol/clientCapabilities": {}
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        assertThrows(() -> toolCallParser.parse(opRequest, partialToolCallRequest, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(HEADER_MISMATCH)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+    }
+
+    @Test
+    public void testMismatchedMcpNameRejectedFor20260728() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              "io.modelcontextprotocol/clientCapabilities": {}
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, "other");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        assertThrows(() -> toolCallParser.parse(opRequest, partialToolCallRequest, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(HEADER_MISMATCH)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+    }
+
+    /**
+     * The header is checked before the tool is looked up, so a call to a tool which does not exist with a header which
+     * does not match is reported as a header mismatch, not as an unknown tool.
+     */
+    @Test
+    public void testMcpNameCheckedBeforeToolLookup() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "notATool",
+                            "arguments": {
+                              "input": "Hello"
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              "io.modelcontextprotocol/clientCapabilities": {}
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, "other");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        assertThrows(() -> toolCallParser.parse(opRequest, partialToolCallRequest, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(HEADER_MISMATCH)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
+    }
+
+    /** A header which matches a tool which does not exist passes the header check, then fails the tool lookup */
+    @Test
+    public void testMatchingMcpNameForUnknownToolReportsToolNotFound() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "notATool",
+                            "arguments": {
+                              "input": "Hello"
+                            },
+                            "_meta": {
+                              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                              "io.modelcontextprotocol/clientCapabilities": {}
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_PROTOCOL_VERSION_HEADER, V_2026_07_28.getVersion());
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, "notATool");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        assertThrows(() -> toolCallParser.parse(opRequest, partialToolCallRequest, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(INVALID_PARAMS)))
+                                .and(hasProperty("data", contains("Method notATool not found"))));
+    }
+
+    /** Mcp-Name is not required for versions before 2026-07-28 */
+    @Test
+    public void testMissingMcpNameAcceptedForEarlierVersions() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        var echoTool = addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        var toolCallRequest = toolCallParser.parse(opRequest, partialToolCallRequest, null);
+        assertEquals("tool", echoTool, toolCallRequest.tool());
+    }
+
+    /** Mcp-Name is validated if it is present, even for versions before 2026-07-28 */
+    @Test
+    public void testMatchingMcpNameAcceptedForEarlierVersions() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        var echoTool = addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, "echo");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        var toolCallRequest = toolCallParser.parse(opRequest, partialToolCallRequest, null);
+        assertEquals("tool", echoTool, toolCallRequest.tool());
+    }
+
+    /** Mcp-Name is validated if it is present, even for versions before 2026-07-28 */
+    @Test
+    public void testMismatchedMcpNameRejectedForEarlierVersions() {
+        betaProperty.set(true); // header validation only happens on a beta runtime
+        addTool("echo");
+        var req = mockRequestFor("""
+                        {
+                          "jsonrpc": "2.0",
+                          "id": 2,
+                          "method": "tools/call",
+                          "params": {
+                            "name": "echo",
+                            "arguments": {
+                              "input": "Hello"
+                            }
+                          }
+                        }
+                        """);
+        req.addHeader(MCP_METHOD_HEADER, "tools/call");
+        req.addHeader(MCP_NAME_HEADER, "other");
+        var opRequest = parseRequest(req);
+        var partialToolCallRequest = toolCallParser.preParse(opRequest);
+
+        assertThrows(() -> toolCallParser.parse(opRequest, partialToolCallRequest, null),
+                     exception().ofType(JSONRPCException.class)
+                                .and(hasProperty("errorCode", equalTo(HEADER_MISMATCH)))
+                                .and(hasProperty("statusCode", equalTo(SC_BAD_REQUEST))));
     }
 
     @Test

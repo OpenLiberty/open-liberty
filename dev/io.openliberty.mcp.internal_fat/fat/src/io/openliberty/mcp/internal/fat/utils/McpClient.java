@@ -11,6 +11,7 @@ package io.openliberty.mcp.internal.fat.utils;
 
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_METHOD;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_NAME;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
@@ -107,6 +108,9 @@ public class McpClient extends ExternalResource implements AutoCloseable {
     private final String password;
     private final String bearerToken;
 
+    /** The protocol version this client speaks, sent in the {@code MCP-Protocol-Version} header. */
+    private final String protocolVersion;
+
     /** Non-null when this client speaks HTTPS. */
     private final SSLContext sslContext;
     private final HttpClient httpClient;
@@ -151,7 +155,8 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      * Fluent builder for {@link McpClient}.
      *
      * <p>Only {@code server} and {@code contextRoot} are required. All other options have
-     * sensible defaults: stateful mode, no authentication, plain HTTP, default MCP path.
+     * sensible defaults: stateful mode, no authentication, plain HTTP, default MCP path, and the
+     * protocol version of the current repeat (see {@link McpTestVersion#current()}).
      */
     public static final class Builder {
         private final LibertyServer server;
@@ -162,6 +167,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         private String password;
         private String bearerToken;
         private SSLContext sslContext;
+        private String protocolVersion = McpTestVersion.current();
 
         private Builder(LibertyServer server, String contextRoot) {
             this.server = server;
@@ -202,6 +208,15 @@ public class McpClient extends ExternalResource implements AutoCloseable {
             return this;
         }
 
+        /**
+         * Sets the protocol version this client speaks (default: {@link McpTestVersion#current()}).
+         * From 2026-07-28, every request body this client sends also carries the version in {@code params._meta}.
+         */
+        public Builder protocolVersion(String protocolVersion) {
+            this.protocolVersion = protocolVersion;
+            return this;
+        }
+
         /** Builds and returns a new {@link McpClient}. */
         public McpClient build() {
             if (bearerToken != null && username != null) {
@@ -220,6 +235,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         this.username = b.username;
         this.password = b.password;
         this.bearerToken = b.bearerToken;
+        this.protocolVersion = b.protocolVersion;
         this.sslContext = b.sslContext;
         this.httpClient = sslContext == null ? HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build() : HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                                                                                                                                 .sslContext(sslContext).build();
@@ -238,6 +254,11 @@ public class McpClient extends ExternalResource implements AutoCloseable {
             return "https://" + server.getHostname() + ":" + server.getHttpDefaultSecurePort() + getMcpPath();
         }
         return "http://" + server.getHostname() + ":" + server.getHttpDefaultPort() + getMcpPath();
+    }
+
+    /** Returns the protocol version this client speaks. */
+    public String getProtocolVersion() {
+        return protocolVersion;
     }
 
     /** Returns the {@link LibertyServer} this client targets. */
@@ -292,15 +313,21 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      * Called automatically when used as a JUnit {@code @Rule}; call manually when
      * managing the lifecycle yourself.
      *
+     * <p>Protocol version 2026-07-28 has no {@code initialize} handshake: the server rejects {@code initialize} and
+     * {@code notifications/initialized} for it. A stateful application still needs a session though, so a client using
+     * 2026-07-28 does the handshake with {@link McpTestVersion#VERSION_DEFAULT}, and every later request uses 2026-07-28.
+     *
      * @throws Exception if initialization fails
      */
     public void initialize() throws Exception {
         // Clear any stale session ID so it is not sent on the initialize request.
         sessionId = null;
 
-        McpRequest request = request("initialize", initializeParams());
+        String handshakeVersion = McpTestVersion.isMetaVersion(protocolVersion) ? McpTestVersion.VERSION_DEFAULT : protocolVersion;
 
-        HttpResponse<String> response = post(getMcpUrl(), request.toString());
+        McpRequest request = request("initialize", initializeParams().put("protocolVersion", handshakeVersion));
+
+        HttpResponse<String> response = post(getMcpUrl(), request.toString(), handshakeVersion);
 
         if (response.statusCode() != 200) {
             throw new Exception("initialize failed with HTTP " + response.statusCode() + ": " + response.body());
@@ -312,10 +339,10 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                           "jsonrpc": "2.0",
                           "id": "%s",
                           "result": {
-                            "protocolVersion": "2025-11-25"
+                            "protocolVersion": "%s"
                           }
                         }
-                        """.formatted(request.getId());
+                        """.formatted(request.getId(), handshakeVersion);
         JSONAssert.assertEquals(expectedResponse, response.body(), JSONCompareMode.LENIENT);
 
         JSONObject json = new JSONObject(response.body());
@@ -335,10 +362,16 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         assertThat("Content-Type must be application/json", contentType, containsString(VALUE_APPLICATION_JSON));
 
         // Notify the server that initialization was successful
-        callMCPNotification(envelope(null, "notifications/initialized", null).toString());
+        callMCPNotification(envelope(null, "notifications/initialized", null).toString(), handshakeVersion);
     }
 
-    /** {@inheritDoc} — delegates to {@link #initialize()}. */
+    /**
+     * {@inheritDoc} — delegates to {@link #initialize()}.
+     * <p>
+     * TODO: when using protocol version 2026-07-28 this client should not automatically {@code initialize} here, or
+     * {@link #deleteSession()} in {@link #close()}, because that version has no session. They are still done for every
+     * version, using an older version for the handshake, because the server requires a session for a stateful application.
+     */
     @Override
     protected void before() throws Throwable {
         initialize();
@@ -421,14 +454,35 @@ public class McpClient extends ExternalResource implements AutoCloseable {
     /**
      * Sends a POST to {@code url} with the standard MCP headers, the client's session ID,
      * and client-level auth credentials (Basic or Bearer). Does not validate the status code.
+     *
+     * <p>If this client speaks a protocol version which requires it (2026-07-28), the version is also
+     * added to the {@code params._meta} of the body, see {@link #addProtocolVersionToMeta(String, String)}.
      */
     private HttpResponse<String> post(String url, String jsonBody) throws Exception {
+        return post(url, jsonBody, protocolVersion);
+    }
+
+    /** As {@link #post(String, String)}, but sends the request with {@code version} rather than this client's protocol version. */
+    private HttpResponse<String> post(String url, String jsonBody, String version) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                                                  .uri(URI.create(url))
                                                  .header(ACCEPT, VALUE_ACCEPT_DEFAULT)
-                                                 .header(MCP_PROTOCOL_VERSION, VALUE_MCP_PROTOCOL_VERSION)
+                                                 .header(MCP_PROTOCOL_VERSION, version)
                                                  .header("Content-Type", VALUE_APPLICATION_JSON)
-                                                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody));
+                                                 .POST(HttpRequest.BodyPublishers.ofString(addProtocolVersionToMeta(jsonBody, version)));
+
+        // From protocol version 2026-07-28 every request must carry an Mcp-Method header which matches the body,
+        // and tools/call requests must carry an Mcp-Name header which matches the tool name
+        if (McpTestVersion.isMetaVersion(version)) {
+            String method = extractMethod(jsonBody);
+            if (method != null) {
+                builder.header(MCP_METHOD, method);
+            }
+            String toolName = extractToolName(jsonBody);
+            if (toolName != null) {
+                builder.header(MCP_NAME, encodeHeaderValue(toolName));
+            }
+        }
 
         if (mode == StateMode.STATEFUL && sessionId != null) {
             builder.header(MCP_SESSION_ID, sessionId);
@@ -442,6 +496,57 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         }
 
         return httpClient.send(builder.build(), BodyHandlers.ofString());
+    }
+
+    /**
+     * From protocol version 2026-07-28, every request and notification must carry the protocol version and the
+     * client capabilities in {@code params._meta}. This adds them to a body which lacks them (the capabilities
+     * are empty), so that tests written without them, including those which pass a hand-written JSON string to
+     * {@link #callMCP(String)}, can run with every protocol version.
+     *
+     * <p>The body is returned unchanged if this client's protocol version does not need them, if the body already
+     * has the version in its {@code _meta} (so tests which set the {@code _meta} deliberately are not overridden),
+     * or if the body is not a JSON object whose {@code params} and {@code _meta} are objects (so malformed
+     * requests reach the server as written).
+     *
+     * <p>Requests sent with {@link #callMCPRaw(String)} get the same treatment, unless the call sets its own
+     * protocol version with {@link RawCall#protocolVersion(String)} or {@link RawCall#noProtocolVersion()}, in
+     * which case the test is controlling the protocol version and the body is sent as written.
+     */
+    private String addProtocolVersionToMeta(String jsonBody, String version) {
+        if (!McpTestVersion.isMetaVersion(version)) {
+            return jsonBody;
+        }
+        try {
+            JSONObject json = new JSONObject(jsonBody);
+
+            Object paramsValue = json.opt("params");
+            if (paramsValue != null && !(paramsValue instanceof JSONObject)) {
+                return jsonBody;
+            }
+            JSONObject params = paramsValue == null ? new JSONObject() : (JSONObject) paramsValue;
+
+            Object metaValue = params.opt("_meta");
+            if (metaValue != null && !(metaValue instanceof JSONObject)) {
+                return jsonBody;
+            }
+            JSONObject meta = metaValue == null ? new JSONObject() : (JSONObject) metaValue;
+
+            if (meta.has(McpTestVersion.META_PROTOCOL_VERSION)) {
+                return jsonBody;
+            }
+
+            meta.put(McpTestVersion.META_PROTOCOL_VERSION, version);
+            if (!meta.has(McpTestVersion.META_CLIENT_CAPABILITIES)) {
+                meta.put(McpTestVersion.META_CLIENT_CAPABILITIES, new JSONObject());
+            }
+            params.put("_meta", meta);
+            json.put("params", params);
+            return json.toString();
+        } catch (JSONException e) {
+            // Not a JSON object: leave it for the server to reject
+            return jsonBody;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -653,7 +758,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      * @throws Exception if the request fails or the response status is not 200
      */
     public <T extends JsonRpcResponse> T call(McpRequest request, Class<T> responseType) throws Exception {
-        return createResponse(callMCP(request.toString()), request.getId(), VALUE_MCP_PROTOCOL_VERSION, responseType);
+        return createResponse(callMCP(request.toString()), request.getId(), protocolVersion, responseType);
     }
 
     /**
@@ -670,7 +775,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      * @throws Exception if the request fails or the response status is not 200
      */
     public JsonRpcResponse call(String jsonRequestBody) throws Exception {
-        return createResponse(callMCP(jsonRequestBody), extractRequestId(jsonRequestBody), VALUE_MCP_PROTOCOL_VERSION, JsonRpcResponse.class);
+        return createResponse(callMCP(jsonRequestBody), extractRequestId(jsonRequestBody), protocolVersion, JsonRpcResponse.class);
     }
 
     /**
@@ -702,13 +807,32 @@ public class McpClient extends ExternalResource implements AutoCloseable {
     }
 
     /**
+     * Extracts the tool name from a raw {@code tools/call} JSON-RPC request body, or {@code null}
+     * if the request is not {@code tools/call} or does not contain a tool name in {@code params.name}.
+     */
+    private static String extractToolName(String jsonRequestBody) {
+        try {
+            JSONObject body = new JSONObject(jsonRequestBody);
+            String method = JsonUtil.get(body, String.class, "method");
+            String name = JsonUtil.get(body, String.class, "params", "name");
+            if (!"tools/call".equals(method) || name == null) {
+                return null;
+            }
+            return name;
+        } catch (JSONException e) {
+            // malformed body: there is no name to mirror
+            return null;
+        }
+    }
+
+    /**
      * The one place where the JSON of a response is turned into a response object, for every
      * kind of response. The response types share the constructor
      * {@code (JSONObject json, Object requestId, String protocolVersion)}.
      */
     private static <T extends JsonRpcResponse> T createResponse(String json, Object requestId, String protocolVersion, Class<T> responseType) throws Exception {
         return responseType.getDeclaredConstructor(JSONObject.class, Object.class, String.class)
-                           .newInstance(new JSONObject(json), requestId, VALUE_MCP_PROTOCOL_VERSION);
+                           .newInstance(new JSONObject(json), requestId, protocolVersion);
     }
 
     /**
@@ -718,7 +842,11 @@ public class McpClient extends ExternalResource implements AutoCloseable {
      * @throws Exception if the request fails or the response is not 202
      */
     public void callMCPNotification(String jsonRequestBody) throws Exception {
-        HttpResponse<String> response = post(getMcpUrl(), jsonRequestBody);
+        callMCPNotification(jsonRequestBody, protocolVersion);
+    }
+
+    private void callMCPNotification(String jsonRequestBody, String version) throws Exception {
+        HttpResponse<String> response = post(getMcpUrl(), jsonRequestBody, version);
         if (response.statusCode() != 202) {
             throw new Exception("Unexpected HTTP status for notification expected:<202> but was:<" + response.statusCode() + ">\nBody: " + response.body());
         }
@@ -829,6 +957,8 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         private boolean omitProtocolVersion = false;
         private String mcpMethodOverride;
         private boolean omitMcpMethod = false;
+        private String mcpNameOverride;
+        private boolean omitMcpName = false;
         private String basicAuthUsername;
         private String basicAuthPassword;
 
@@ -899,6 +1029,22 @@ public class McpClient extends ExternalResource implements AutoCloseable {
         }
 
         /**
+         * Override the {@code Mcp-Name} header for this single call only.
+         */
+        public RawCall mcpNameHeader(String mcpNameHeader) {
+            this.mcpNameOverride = mcpNameHeader;
+            return this;
+        }
+
+        /**
+         * Omits the {@code Mcp-Name} header for this single call.
+         */
+        public RawCall noMcpNameHeader() {
+            this.omitMcpName = true;
+            return this;
+        }
+
+        /**
          * Override the Basic Auth credentials for this single call only.
          * Use when the call must be made on an existing session but with different credentials,
          * e.g. testing that a cross-user request is rejected.
@@ -934,21 +1080,24 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                                                                                                                + ":" + server.getHttpDefaultPort())
                                            + contextRoot + mcpPath : getMcpUrl();
 
+            // A test which sets its own protocol version (or omits it) is controlling the version, so send its body as written
+            String body = protocolVersionOverride == null && !omitProtocolVersion ? addProtocolVersionToMeta(jsonRequestBody, protocolVersion) : jsonRequestBody;
+
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                                                      .uri(URI.create(url))
                                                      .header(ACCEPT, VALUE_ACCEPT_DEFAULT)
                                                      .header("Content-Type", VALUE_APPLICATION_JSON)
-                                                     .POST(HttpRequest.BodyPublishers.ofString(jsonRequestBody));
+                                                     .POST(HttpRequest.BodyPublishers.ofString(body));
             String effectiveVersion = DEFAULT_PROTOCOL_VERSION;
             if (!omitProtocolVersion) {
-                effectiveVersion = protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
+                effectiveVersion = protocolVersionOverride != null ? protocolVersionOverride : protocolVersion;
                 builder.header(MCP_PROTOCOL_VERSION, effectiveVersion);
             }
 
             if (!omitMcpMethod) {
                 if (mcpMethodOverride != null) {
                     builder.header(MCP_METHOD, mcpMethodOverride);
-                } else if ("2026-07-28".equals(effectiveVersion)) {
+                } else if (McpTestVersion.isMetaVersion(effectiveVersion)) {
                     String method = extractMethod(jsonRequestBody);
                     if (method != null) {
                         builder.header(MCP_METHOD, method);
@@ -958,6 +1107,11 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                            + jsonRequestBody);
                     }
                 }
+            }
+
+            String mcpNameHeader = resolveMcpName(effectiveVersion);
+            if (mcpNameHeader != null) {
+                builder.header(MCP_NAME, mcpNameHeader);
             }
 
             // sessionIdOverride takes precedence over the client's session ID
@@ -987,7 +1141,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                     + response.statusCode() + " (expected " + expectedStatus + ")\nBody: " + response.body());
             }
 
-            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION : protocolVersionOverride != null ? protocolVersionOverride : VALUE_MCP_PROTOCOL_VERSION;
+            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION : protocolVersionOverride != null ? protocolVersionOverride : protocolVersion;
 
             return new McpDetailedAuthResponse(
                                                response.statusCode(),
@@ -996,6 +1150,41 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                                                version,
                                                response.headers());
         }
+
+        /**
+         * Works out the value of the {@code Mcp-Name} header, or {@code null} if the header is not to be sent.
+         */
+        private String resolveMcpName(String effectiveVersion) {
+            if (omitMcpName) {
+                return null;
+            }
+            if (mcpNameOverride != null) {
+                return mcpNameOverride;
+            }
+            if (!McpTestVersion.isMetaVersion(effectiveVersion)) {
+                return null;
+            }
+            String name = extractToolName(jsonRequestBody);
+            if (name == null) {
+                return null;
+            }
+
+            return encodeHeaderValue(name);
+        }
+    }
+
+    /**
+     * Encodes a value for an {@code Mcp-Name} header as a conforming client does: as-is if it is plain
+     * ASCII which is safe in a header, otherwise as {@code =?base64?<Base64 of the UTF-8 value>?=}.
+     */
+    private static String encodeHeaderValue(String value) {
+        boolean safe = !value.isEmpty() && value.charAt(0) > ' ' && value.charAt(value.length() - 1) > ' '
+                       && value.chars().allMatch(ch -> ch == ' ' || (ch >= 0x21 && ch <= 0x7E));
+        boolean looksEncoded = value.startsWith("=?base64?") && value.endsWith("?=");
+        if (safe && !looksEncoded) {
+            return value;
+        }
+        return "=?base64?" + Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) + "?=";
     }
 
     // -------------------------------------------------------------------------
