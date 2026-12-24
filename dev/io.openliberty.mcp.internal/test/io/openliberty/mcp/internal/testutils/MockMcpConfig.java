@@ -34,6 +34,7 @@ public class MockMcpConfig implements McpConfig {
     private Duration sessionTimeout = Duration.of(30, SECONDS);
     private ServerInfo serverInfo = UNIT_TEST_SERVER_INFO;
     private long asyncTimeoutMs = 30_000;
+    private long toolListTtlMs = 0;
     private McpProtocolVersion minProtocolVersion = V_2025_03_26;
     private McpProtocolVersion maxProtocolVersion = V_2026_07_28;
     private EnableEndpoint enableEndpoint = EnableEndpoint.AUTO;
@@ -113,6 +114,16 @@ public class MockMcpConfig implements McpConfig {
 
     public MockMcpConfig setAsyncTimeoutMs(long asyncTimeoutMs) {
         this.asyncTimeoutMs = asyncTimeoutMs;
+        return this;
+    }
+
+    @Override
+    public long toolListTtlMs() {
+        return toolListTtlMs;
+    }
+
+    public MockMcpConfig setToolListTtlMs(long toolListTtlMs) {
+        this.toolListTtlMs = toolListTtlMs;
         return this;
     }
 

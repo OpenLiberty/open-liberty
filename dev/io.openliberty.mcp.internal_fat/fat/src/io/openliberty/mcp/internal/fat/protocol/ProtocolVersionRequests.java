@@ -11,6 +11,7 @@ package io.openliberty.mcp.internal.fat.protocol;
 
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.ACCEPT;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_METHOD;
+import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_NAME;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_PROTOCOL_VERSION;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.MCP_SESSION_ID;
 import static io.openliberty.mcp.internal.fat.utils.TestConstants.VALUE_ACCEPT_DEFAULT;
@@ -79,6 +80,21 @@ public final class ProtocolVersionRequests {
                           "io.modelcontextprotocol/clientCapabilities": {}
                         }
                       }
+                    }
+                    """;
+
+    private static final String PING_REQUEST = """
+                    {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "method": "ping"
+                    }
+                    """;
+
+    private static final String NOTIFICATION = """
+                    {
+                      "jsonrpc": "2.0",
+                      "method": "%s"
                     }
                     """;
 
@@ -210,6 +226,34 @@ public final class ProtocolVersionRequests {
     }
 
     /**
+     * Sends a ping request and expects it to be rejected with HTTP 400 because of its MCP-Protocol-Version header.
+     *
+     * @param headerVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param kind whether the server is running as a beta or a GA runtime, which changes the form of the error response
+     */
+    public static void assertPingRejected(LibertyServer server, String appName, String headerVersion, String expectedSupportedValues, Kind kind)
+                    throws Exception {
+        String response = newRequest(server, appName, headerVersion, null, PING_REQUEST, 400).run(String.class);
+        assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
+    }
+
+    /**
+     * Sends a notification and expects it to be rejected with HTTP 400 because of its MCP-Protocol-Version header.
+     *
+     * @param headerVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
+     * @param method the notification method, e.g. "notifications/initialized"
+     * @param expectedSupportedValues the exact list the server should report as supported, e.g. "2025-06-18"
+     * @param kind whether the server is running as a beta or a GA runtime, which changes the form of the error response
+     */
+    public static void assertNotificationRejected(LibertyServer server, String appName, String headerVersion, String method,
+                                                  String expectedSupportedValues, Kind kind)
+                    throws Exception {
+        String response = post(server, appName, headerVersion, null, NOTIFICATION.formatted(method), 400);
+        assertPostRejectedResponse(kind, headerVersion, response, expectedSupportedValues);
+    }
+
+    /**
      * Sends a DELETE request for a session and expects the given HTTP status.
      *
      * @param protocolVersion the value for the MCP-Protocol-Version header, or {@code null} to omit the header
@@ -334,6 +378,14 @@ public final class ProtocolVersionRequests {
                     // ignore so the raw request is sent to the server to test its error handling.
                 }
             }
+        }
+        // From 2026-07-28 a tools/call request must carry the tool name in the Mcp-Name header
+        if (V_2026_07_28.equals(protocolVersion) && body.contains("\"method\": \"tools/call\"")) {
+            request = request.requestProp(MCP_NAME, "echo");
+        }
+        // From 2026-07-28 a tools/call request must carry the tool name in the Mcp-Name header
+        if (V_2026_07_28.equals(protocolVersion) && body.contains("\"method\": \"tools/call\"")) {
+            request = request.requestProp(MCP_NAME, "echo");
         }
         if (sessionId != null) {
             request = request.requestProp(MCP_SESSION_ID, sessionId);

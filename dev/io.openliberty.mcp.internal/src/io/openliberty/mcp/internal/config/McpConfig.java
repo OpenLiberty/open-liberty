@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 import io.openliberty.mcp.internal.McpProtocolVersion;
+import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.responses.McpInitializeResult.ServerInfo;
 
 public interface McpConfig {
@@ -41,6 +42,14 @@ public interface McpConfig {
      * @return the async timeout in milliseconds
      */
     long asyncTimeoutMs();
+
+    /**
+     * Returns how long in milliseconds a client may consider a {@code tools/list} result fresh. It is sent to
+     * clients as the {@code ttlMs} caching hint.
+     *
+     * @return the tool list time to live in milliseconds, never negative
+     */
+    long toolListTtlMs();
 
     /**
      * Returns the oldest MCP protocol version which requests may use (inclusive)
@@ -79,14 +88,25 @@ public interface McpConfig {
     }
 
     /**
+     * Returns whether the given method exists in at least one accepted protocol version. This is not the
+     * per-request check, which must use the protocol version of the request.
+     *
+     * @param method the method to check
+     * @return true if at least one accepted protocol version supports the method
+     */
+    default boolean isSupportedInAnyEnabledVersion(RequestMethod method) {
+        return acceptedProtocolVersions().stream().anyMatch(method::isSupportedIn);
+    }
+
+    /**
      * Controls whether the MCP endpoint is registered for this module.
      * <ul>
-     *   <li>{@code true} – always register the endpoint. Applications that register tools only dynamically
-     *       (via {@code ToolManager}) must set this, because dynamic registration happens too late for the
-     *       endpoint to be detected automatically.</li>
-     *   <li>{@code auto} – register the endpoint only when {@code @Tool}-annotated methods are discovered
-     *       in the module (default).</li>
-     *   <li>{@code false} – never register the endpoint.</li>
+     * <li>{@code true} – always register the endpoint. Applications that register tools only dynamically
+     * (via {@code ToolManager}) must set this, because dynamic registration happens too late for the
+     * endpoint to be detected automatically.</li>
+     * <li>{@code auto} – register the endpoint only when {@code @Tool}-annotated methods are discovered
+     * in the module (default).</li>
+     * <li>{@code false} – never register the endpoint.</li>
      * </ul>
      *
      * @return the configured endpoint-enable mode

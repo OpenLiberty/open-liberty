@@ -28,6 +28,7 @@ import org.skyscreamer.jsonassert.JSONAssert;
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
+import io.openliberty.mcp.internal.fat.suite.McpProtocolRepeatAction;
 import io.openliberty.mcp.internal.fat.suite.McpMainServerSuite;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
@@ -43,13 +44,13 @@ import io.openliberty.mcp.internal.fat.utils.ToolResponse;
  * (see {@link BetaRepeatAction}), and this class is skipped in the repeat which runs on a normal runtime.
  */
 @RunWith(FATRunner.class)
-@SkipForRepeat(SkipForRepeat.NO_MODIFICATION)
+@SkipForRepeat({ SkipForRepeat.NO_MODIFICATION, McpProtocolRepeatAction.ID_2026_07_28 })
 public class ProtocolVersionHeaderValidationBetaTest {
 
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
     private static final String APP_NAME = "protocolVersionHeaderValidationBetaTest";
 
-    private static final String[] GA_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
+    private static final String[] PRE_2026_07_28_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
     private static final String META_2026_07_28 = """
                     {
                       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -218,7 +219,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
     @Test
     public void testHeaderMismatchWithBodyMetaIsRejectedForGaVersions() throws Exception {
         String request = ECHO_REQUEST_WITH_META.formatted(META_2026_07_28);
-        for (String version : GA_VERSIONS) {
+        for (String version : PRE_2026_07_28_VERSIONS) {
             McpDetailedAuthResponse response = client.callMCPRaw(request)
                                                      .protocolVersion(version)
                                                      .expectedStatus(400)
@@ -233,7 +234,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
      */
     @Test
     public void testMissingBodyMetaIsAcceptedForGaVersions() throws Exception {
-        for (String version : GA_VERSIONS) {
+        for (String version : PRE_2026_07_28_VERSIONS) {
             ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
                                           .protocolVersion(version)
                                           .run(ToolResponse.class);
@@ -292,7 +293,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
 
     @Test
     public void testMismatchedMethodHeaderIsRejectedForGaVersions() throws Exception {
-        for (String version : GA_VERSIONS) {
+        for (String version : PRE_2026_07_28_VERSIONS) {
             McpDetailedAuthResponse response = client.callMCPRaw(ECHO_REQUEST)
                                                      .protocolVersion(version)
                                                      .mcpMethodHeader("resources/read")
@@ -305,7 +306,7 @@ public class ProtocolVersionHeaderValidationBetaTest {
 
     @Test
     public void testMatchingMethodHeaderIsAcceptedForGaVersions() throws Exception {
-        for (String version : GA_VERSIONS) {
+        for (String version : PRE_2026_07_28_VERSIONS) {
             ToolResponse response = client.callMCPRaw(ECHO_REQUEST)
                                           .protocolVersion(version)
                                           .mcpMethodHeader("tools/call")

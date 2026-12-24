@@ -12,6 +12,7 @@ package io.openliberty.mcp.internal.fat.protocol;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertUnsupportedProtocolVersionError;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static io.openliberty.mcp.internal.fat.utils.DiscoverResponseMatcher.discoverResponse;
+import static io.openliberty.mcp.internal.fat.utils.JsonRpcErrorCode.HEADER_MISMATCH;
 import static io.openliberty.mcp.internal.fat.utils.JsonRpcErrorCode.INVALID_PARAMS;
 import static io.openliberty.mcp.internal.fat.utils.JsonRpcErrorCode.METHOD_NOT_FOUND;
 import static io.openliberty.mcp.internal.fat.utils.JsonRpcResponseMatcher.jsonRpcResponse;
@@ -62,9 +63,6 @@ public class ServerDiscoverTest {
     private static final String META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
     private static final String META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
     private static final String META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
-
-    /** The JSON-RPC error code of a header which does not match the body, from the 2026-07-28 specification */
-    private static final int HEADER_MISMATCH = -32020;
 
     /** The versions a beta runtime lists: the beta version followed by the GA versions */
     private static final String[] ALL_VERSIONS = { "2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26" };

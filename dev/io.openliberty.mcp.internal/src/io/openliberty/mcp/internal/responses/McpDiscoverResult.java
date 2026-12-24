@@ -29,7 +29,7 @@ import jakarta.json.bind.annotation.JsonbTypeAdapter;
  * @param meta the result {@code _meta}, which carries the server info under {@link #META_SERVER_INFO}
  * @param instructions optional guidance for LLMs on how to use the server, or {@code null}
  * @param ttlMs how long in milliseconds the client may consider this result fresh. Never negative.
- * @param cacheScope who may cache this result, {@link #CACHE_SCOPE_PUBLIC} or {@link #CACHE_SCOPE_PRIVATE}
+ * @param cacheScope who may cache this result
  * @see <a href="https://modelcontextprotocol.org/specification/2026-07-28/server/discover">server/discover</a>
  * @see <a href="https://modelcontextprotocol.org/specification/2026-07-28/server/utilities/caching">Caching</a>
  */
@@ -39,7 +39,7 @@ public record McpDiscoverResult(ResultType resultType,
                                 @JsonbProperty("_meta") Map<String, Object> meta,
                                 String instructions,
                                 long ttlMs,
-                                String cacheScope) {
+                                CacheScope cacheScope) {
 
     /**
      * Whether a result is final, or the server needs further input from the client.
@@ -63,9 +63,6 @@ public record McpDiscoverResult(ResultType resultType,
         }
     }
 
-    public static final String CACHE_SCOPE_PUBLIC = "public";
-    public static final String CACHE_SCOPE_PRIVATE = "private";
-
     /** The key in the result {@code _meta} which carries the server info */
     public static final String META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 
@@ -73,7 +70,7 @@ public record McpDiscoverResult(ResultType resultType,
      * Creates the result of a discover request.
      * <p>
      * The result describes the server and does not depend on who is asking, so it is cacheable by anyone
-     * ({@link #CACHE_SCOPE_PUBLIC}). It is marked as immediately stale ({@code ttlMs} of 0), because the supported
+     * ({@link CacheScope#PUBLIC}). It is marked as immediately stale ({@code ttlMs} of 0), because the supported
      * versions can change with a configuration update while the server is running.
      *
      * @param supportedVersions the protocol versions the server supports
@@ -89,6 +86,6 @@ public record McpDiscoverResult(ResultType resultType,
                                      Map.of(META_SERVER_INFO, serverInfo),
                                      null,
                                      0L,
-                                     CACHE_SCOPE_PUBLIC);
+                                     CacheScope.PUBLIC);
     }
 }
