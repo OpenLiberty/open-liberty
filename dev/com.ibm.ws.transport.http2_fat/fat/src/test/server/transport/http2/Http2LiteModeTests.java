@@ -139,6 +139,28 @@ public class Http2LiteModeTests extends FATServletClient {
     }
 
     /**
+     * Test Coverage: Servlet returns 204 No Content with extra headers and no body, without flushing.
+     * Test Outcome: The server ends the stream.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testNoContentResponseEndsStream() throws Exception {
+        runTest(Http2FullModeTests.defaultServletPath, testName.getMethodName());
+    }
+    /**
+     * Test Coverage: Servlet returns 204 No Content with extra headers, calls response.flushBuffer()
+     * and returns without a body, so the headers are committed before the final write.
+     * Test Outcome: The server ends the stream with END_STREAM on the HEADERS frame or on an empty DATA frame.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testNoContentResponseAfterFlushEndsStream() throws Exception {
+        runTest(Http2FullModeTests.defaultServletPath, testName.getMethodName());
+    }
+
+    /**
      * Test Coverage: Test Server can receive data on it's first upgrade request.
      * Test Outcome: Data is read and returned on the response.
      * Spec Section: Basic Functionality

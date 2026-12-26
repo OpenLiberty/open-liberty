@@ -73,6 +73,7 @@ public class H2FATDriverServlet extends FATServlet {
     protected static final String COMPRESSION_URI = "/H2TestModule/H2Compression";
     protected static final String POST_ECHO_BODY_URI = "/H2TestModule/H2PostEchoBody";
     protected static final String LARGE_RESPONSE_URI = "/H2TestModule/H2LargeResponse";
+    protected static final String NO_CONTENT_URI = "/H2TestModule/H2NoContent";
 
     public static final FrameSettings EMPTY_SETTINGS_FRAME = new FrameSettings();
     public static final FrameSettings DEFAULT_SERVER_SETTINGS_FRAME = new FrameSettings(0, -1, -1, 100, -1, 57344, -1, false);
@@ -1294,6 +1295,51 @@ public class H2FATDriverServlet extends FATServlet {
         frameHeadersToSend.setHeaderEntries(firstHeadersToSend);
         h2Client.sendFrame(frameHeadersToSend);
 
+        blockUntilConnectionIsDone.await();
+        handleErrors(h2Client, testName);
+    }
+
+    public void testNoContentResponseEndsStream(HttpServletRequest request,
+                                                HttpServletResponse response) throws InterruptedException, Exception {
+        runNoContentResponseTest(request, response, "testNoContentResponseEndsStream", NO_CONTENT_URI);
+    }
+
+   
+    public void testNoContentResponseAfterFlushEndsStream(HttpServletRequest request,
+                                                        HttpServletResponse response) throws InterruptedException, Exception {
+        runNoContentResponseTest(request, response, "testNoContentResponseAfterFlushEndsStream", NO_CONTENT_URI + "?flush=true");
+    }
+
+    private void runNoContentResponseTest(HttpServletRequest request, HttpServletResponse response, String testName, String path) throws InterruptedException, Exception {
+        if (LOGGER.isLoggable(Level.INFO)) {
+            LOGGER.logp(Level.INFO, this.getClass().getName(), testName, "Started!");
+            LOGGER.logp(Level.INFO, this.getClass().getName(), testName,
+                        "Connecting to = " + request.getParameter("hostName") + ":" + request.getParameter("port"));
+        }
+        CountDownLatch blockUntilConnectionIsDone = new CountDownLatch(1);
+        Http2Client h2Client = getDefaultH2Client(request, response, blockUntilConnectionIsDone);
+        // The client only finishes once every stream has received END_STREAM (or RST_STREAM), so the
+        // HEADERS frame below is not enough on its own: stream 3 must also be closed by the server.
+        List<H2HeaderField> expectedHeaders = new ArrayList<H2HeaderField>();
+        expectedHeaders.add(new H2HeaderField(":status", "204"));
+        expectedHeaders.add(new H2HeaderField("cache-control", "no-cache, no-store, max-age=0, must-revalidate"));
+        expectedHeaders.add(new H2HeaderField("x-content-type-options", "nosniff"));
+        expectedHeaders.add(new H2HeaderField("x-frame-options", "DENY"));
+        FrameHeadersClient expectedFrameHeaders;
+        if (USING_NETTY)
+            expectedFrameHeaders = new FrameHeadersClient(3, null, 0, 0, 15, false, true, false, true, false, false);
+        else
+            expectedFrameHeaders = new FrameHeadersClient(3, null, 0, 0, 0, false, true, false, false, false, false);
+        expectedFrameHeaders.setHeaderFields(expectedHeaders);
+        h2Client.addExpectedFrame(expectedFrameHeaders);
+        setupDefaultUpgradedConnection(h2Client, HEADERS_ONLY_URI);
+        List<HeaderEntry> headersToSend = new ArrayList<HeaderEntry>();
+        headersToSend.add(new HeaderEntry(new H2HeaderField(":method", "GET"), HpackConstants.LiteralIndexType.NEVERINDEX, false));
+        headersToSend.add(new HeaderEntry(new H2HeaderField(":scheme", "http"), HpackConstants.LiteralIndexType.NEVERINDEX, false));
+        headersToSend.add(new HeaderEntry(new H2HeaderField(":path", path), HpackConstants.LiteralIndexType.NEVERINDEX, false));
+        FrameHeadersClient frameHeadersToSend = new FrameHeadersClient(3, null, 0, 0, 0, true, true, false, false, false, false);
+        frameHeadersToSend.setHeaderEntries(headersToSend);
+        h2Client.sendFrame(frameHeadersToSend);
         blockUntilConnectionIsDone.await();
         handleErrors(h2Client, testName);
     }
