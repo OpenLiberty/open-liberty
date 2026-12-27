@@ -401,7 +401,8 @@ public class HttpDispatcherHandler extends SimpleChannelInboundHandler<HttpObjec
         this.link = new HttpDispatcherLink();
 
         final boolean chunked = HttpUtil.isTransferEncodingChunked(request);
-        final long cl = HttpUtil.getContentLength(request, -1);
+        // -1L selects getContentLength(HttpMessage, long). A bare -1 binds to the int overload, which clamps to Integer.MAX_VALUE.
+        final long cl = HttpUtil.getContentLength(request, -1L);
         final boolean expect100 = HttpUtil.is100ContinueExpected(request);
         final boolean hasBody = chunked || cl > 0;
         final boolean upg = isUpgrade(request);

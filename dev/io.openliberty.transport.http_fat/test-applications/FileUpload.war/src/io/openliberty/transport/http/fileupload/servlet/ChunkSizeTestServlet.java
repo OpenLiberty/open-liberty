@@ -25,7 +25,24 @@ public class ChunkSizeTestServlet extends HttpServlet {
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-        if ("true".equals(request.getParameter("readBody"))) {
+        if ("true".equals(request.getParameter("countBody"))) {
+            // Body-counting path: reads the body to EOF and reports how many bytes the servlet saw.
+            // Unlike readBody, a truncated body is visible to the caller (readBody returns 200 "OK"
+            // however the read ends).
+            try {
+                InputStream is = request.getInputStream();
+                byte[] buf = new byte[32768];
+                long total = 0;
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    total += n;
+                }
+                response.setStatus(200);
+                response.getWriter().println("BYTES=" + total);
+            } catch (Exception e) {
+                response.sendError(400, e.getMessage());
+            }
+        } else if ("true".equals(request.getParameter("readBody"))) {
             // Body-reading path: used to test messageSizeLimit hardening
             try{
                 InputStream is = request.getInputStream();
