@@ -117,7 +117,7 @@ public class SAMLContentSecurityPolicyTests extends SAMLConfigCommonTests {
         SAMLTestSettings updatedTestSettings = testSettings.copyTestSettings();
 
         unsolicited_SP_initiated_SAML(_testName, updatedTestSettings, SAMLConstants.UNSOLICITED_SP_INITIATED_FLOW,
-                helpers.setDefaultGoodSAMLUnsolicitedSPInitiatedExpectations(updatedTestSettings));
+                helpers.setDefaultGoodSAMLSolicitedSPInitiatedExpectations(updatedTestSettings));
     }
 
 }
