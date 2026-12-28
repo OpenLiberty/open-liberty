@@ -10,7 +10,7 @@
 package io.openliberty.mcp.internal;
 
 import java.io.IOException;
-import java.io.Writer;
+import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.List;
@@ -27,6 +27,7 @@ import com.ibm.ws.threadContext.ComponentMetaDataAccessorImpl;
 
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpAwareJSONRPCException;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.HttpResponseException;
+import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
 import io.openliberty.mcp.internal.requests.McpOperationRequest;
 import io.openliberty.mcp.internal.requests.RequestId;
@@ -50,11 +51,15 @@ public class McpTransport {
     private HttpServletResponse res;
     private Jsonb jsonb;
     private McpOperationRequest mcpRequest;
-    private Writer writer;
+    private PrintWriter writer;
     private final long asyncTimeoutMs;
     private String appName;
     private RequestId requestId;
     private McpProtocolVersion protocolVersion;
+    private final Object streamLock = new Object();
+    private boolean eventStreamOpen = false;
+    private volatile boolean clientDisconnected = false;
+    private volatile long lastWriteNanos = System.nanoTime();
 
     public McpTransport(HttpServletRequest req, HttpServletResponse res, Jsonb jsonb, long asyncTimeoutMs) throws IOException {
         this.req = req;
@@ -128,8 +133,105 @@ public class McpTransport {
      */
     public void sendResponse(Object result) {
         McpResponse mcpResponse = new McpResultResponse(mcpRequest.id(), result);
-        res.setContentType("application/json");
-        jsonb.toJson(mcpResponse, writer);
+        writeResponse(mcpResponse);
+    }
+
+    /**
+     * Writes a JSON-RPC response. If the response is being sent as an event stream it is written as one event,
+     * otherwise it is written as the plain JSON body of the response.
+     * <p>
+     * Nothing is written if the client has closed the response stream, because the specification requires that
+     * no further messages are sent for a request which has been cancelled in this way.
+     */
+    private void writeResponse(McpResponse mcpResponse) {
+        synchronized (streamLock) {
+            if (clientDisconnected) {
+                return;
+            }
+            if (eventStreamOpen) {
+                writeEvent(jsonb.toJson(mcpResponse));
+            } else {
+                res.setContentType("application/json");
+                jsonb.toJson(mcpResponse, writer);
+            }
+        }
+    }
+
+    /**
+     * Writes one Server-Sent Event with the given data, and flushes it so the client receives it immediately.
+     * The caller must hold {@code streamLock}.
+     */
+    private void writeEvent(String data) {
+        writer.write("data: " + data + "\n\n");
+        writer.flush();
+        lastWriteNanos = System.nanoTime();
+    }
+
+    /**
+     * Returns the {@link System#nanoTime()} at which something was last written to the client on the event stream,
+     * either an event or a probe. Used to avoid sending a probe when the client has just been sent something, which
+     * has already shown whether the client is still listening.
+     */
+    public long lastWriteNanos() {
+        return lastWriteNanos;
+    }
+
+    /**
+     * Returns whether the client has been found to have closed the response stream, in which case the request is
+     * cancelled and nothing more will be sent.
+     */
+    public boolean isClientDisconnected() {
+        return clientDisconnected;
+    }
+
+    /**
+     * Switches the response to a Server-Sent Events stream, if it is not one already. After this, responses are sent
+     * as events instead of as the plain JSON body. The HTTP status and headers are committed by this call, so it must
+     * only be called when the status is already known to be 200.
+     */
+    public void openEventStream() {
+        synchronized (streamLock) {
+            if (eventStreamOpen || clientDisconnected) {
+                return;
+            }
+            res.setContentType("text/event-stream");
+            res.setHeader("Cache-Control", "no-cache");
+            // Stops reverse proxies such as nginx from buffering events, as recommended by the specification
+            res.setHeader("X-Accel-Buffering", "no");
+            // Flushing the writer commits the status and headers, so the client sees the stream open immediately
+            writer.flush();
+            eventStreamOpen = true;
+        }
+    }
+
+    /**
+     * Finds out whether the client is still listening for the response, by sending an SSE comment and checking
+     * whether the write succeeded. The stream is opened first if it is not already open.
+     * <p>
+     * HTTP does not tell the server when a client stops listening, so a write which fails is the only signal. A
+     * write shortly after the client closes the stream may still appear to succeed, so a closed stream may only be
+     * found by a later call.
+     *
+     * @return {@code false} if the client has closed the response stream, otherwise {@code true}
+     */
+    public boolean probeClient() {
+        synchronized (streamLock) {
+            if (clientDisconnected) {
+                return false;
+            }
+            openEventStream();
+            // PrintWriter swallows IOExceptions, so checkError() is how a failed write is detected. It also flushes.
+            writer.write(":\n\n");
+            lastWriteNanos = System.nanoTime();
+            if (writer.checkError()) {
+                clientDisconnected = true;
+                if (TraceComponent.isAnyTracingEnabled() && tc.isEventEnabled()) {
+                    Tr.event(tc, "Client closed the response stream, the request will be cancelled");
+                }
+                return false;
+            }
+            return true;
+        }
     }
 
     /**
@@ -150,6 +252,13 @@ public class McpTransport {
     public void sendError(Throwable e) throws IOException {
         String exceptionMessage = Tr.formatMessage(tc, "unexpected.server.error", new Object[] { req.getMethod(), req.getRequestURI(), req.getQueryString() });
         Tr.error(tc, "CWMCM0015E.unexpected.server.error.exception", req.getMethod(), req.getRequestURI(), req.getQueryString(), e.getMessage());
+        synchronized (streamLock) {
+            if (eventStreamOpen) {
+                // The HTTP status has already been sent, so the error can only be reported inside the stream
+                writeResponse(new McpErrorResponse(requestId, new McpErrorResponse.Error(JSONRPCErrorCode.INTERNAL_ERROR.getCode(), exceptionMessage, null)));
+                return;
+            }
+        }
         res.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, exceptionMessage);
     }
 
@@ -197,9 +306,7 @@ public class McpTransport {
     }
 
     private void writeJsonRpcErrorResponse(JSONRPCException e) {
-        McpResponse mcpResponse = new McpErrorResponse(requestId, e);
-        res.setContentType("application/json");
-        jsonb.toJson(mcpResponse, writer);
+        writeResponse(new McpErrorResponse(requestId, e));
     }
 
     /**
@@ -209,6 +316,13 @@ public class McpTransport {
      * @throws IOException
      */
     public void sendHttpException(HttpResponseException e) throws IOException {
+        synchronized (streamLock) {
+            if (eventStreamOpen) {
+                // The HTTP status has already been sent, so the error can only be reported inside the stream
+                writeResponse(new McpErrorResponse(requestId, new McpErrorResponse.Error(JSONRPCErrorCode.INTERNAL_ERROR.getCode(), e.getMessage(), null)));
+                return;
+            }
+        }
         res.setStatus(e.getStatusCode());
         if (e.getHeaders() != null)
             e.getHeaders().forEach((key, val) -> res.setHeader(key, val));

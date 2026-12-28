@@ -185,6 +185,24 @@ public enum McpProtocolVersion {
     }
 
     /**
+     * Returns true if, for this protocol version, a client cancels a request over Streamable HTTP by closing the
+     * response stream of that request, rather than by sending a {@code notifications/cancelled} notification.
+     * <p>
+     * Supported in protocol version 2026-07-28 and later.
+     * <p>
+     * This is deliberately an exhaustive switch with no default, so that adding a new protocol version
+     * forces a decision on what it returns here.
+     *
+     * @return true if closing the response stream cancels the request
+     */
+    public boolean cancelledByStreamClose() {
+        return switch (this) {
+            case V_2026_07_28 -> true;
+            case V_2025_11_25, V_2025_06_18, V_2025_03_26 -> false;
+        };
+    }
+
+    /**
      * Return true if this protocol version sends client information (clientInfo and capabilities) in
      * request _meta rather than establishing it exclusively during session initialization.
      * Supported in protocol version 2026-07-28 and later.

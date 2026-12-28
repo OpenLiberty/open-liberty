@@ -60,6 +60,18 @@ public class McpProtocolVersionTest {
         McpProtocolVersion.parse("1999-01-01");
     }
 
+    /**
+     * Only 2026-07-28 cancels a request by the client closing its response stream. Earlier versions use
+     * {@code notifications/cancelled}.
+     */
+    @Test
+    public void testCancelledByStreamCloseOnlyFromV20260728() {
+        assertTrue(McpProtocolVersion.V_2026_07_28.cancelledByStreamClose());
+        assertFalse(McpProtocolVersion.V_2025_11_25.cancelledByStreamClose());
+        assertFalse(McpProtocolVersion.V_2025_06_18.cancelledByStreamClose());
+        assertFalse(McpProtocolVersion.V_2025_03_26.cancelledByStreamClose());
+    }
+
     @Test
     public void testParseVersionsEarlierThanV2026_07_28OnNonBeta() {
         betaProperty.set(false);

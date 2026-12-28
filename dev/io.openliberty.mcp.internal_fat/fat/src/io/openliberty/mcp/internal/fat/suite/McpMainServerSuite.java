@@ -29,6 +29,7 @@ import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionSchemaTest;
 import io.openliberty.mcp.internal.fat.protocol.ProtocolVersionTest;
 import io.openliberty.mcp.internal.fat.protocol.ServerDiscoverTest;
 import io.openliberty.mcp.internal.fat.statelessMode.StatefulModeTest;
+import io.openliberty.mcp.internal.fat.tool.CancellationStreamCloseBetaTest;
 import io.openliberty.mcp.internal.fat.tool.CancellationTest;
 import io.openliberty.mcp.internal.fat.tool.DefaultValueTest;
 import io.openliberty.mcp.internal.fat.tool.EnableEndpointConfigTest;
@@ -97,6 +98,7 @@ import io.openliberty.mcp.internal.fat.tool.UnsupportedAnnotationWarningTest;
 @RunWith(Suite.class)
 @SuiteClasses({
                 BeanLifecycleTest.class,
+                CancellationStreamCloseBetaTest.class,
                 CancellationTest.class,
                 DefaultValueTest.class,
                 EnableEndpointConfigTest.class,

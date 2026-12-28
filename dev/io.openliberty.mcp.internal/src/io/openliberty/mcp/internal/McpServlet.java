@@ -127,6 +127,13 @@ public class McpServlet extends HttpServlet {
     @Inject
     InitializeRequestParser initializeRequestParser;
 
+    /**
+     * The minimum time between checks that the client is still listening, for protocol versions where closing
+     * the response stream cancels the request. Limits how often keep-alives are sent when a tool calls
+     * {@code Cancellation.check()} frequently.
+     */
+    private static final long CANCELLATION_PROBE_INTERVAL_MS = 1000;
+
     private Jsonb jsonb;
 
     @Override
@@ -490,8 +497,14 @@ public class McpServlet extends HttpServlet {
      */
     private ToolArguments createToolArguments(ToolCallRequest request, McpTransport transport) {
 
+        // When the protocol version cancels a request by the client closing its response stream, there is no
+        // notification to wait for, so the cancellation has to probe the stream to find out.
+        CancellationImpl cancellation = transport.getProtocolVersion().cancelledByStreamClose()
+                        ? new CancellationImpl(transport::probeClient, transport::lastWriteNanos, CANCELLATION_PROBE_INTERVAL_MS)
+                        : new CancellationImpl();
+
         return new ToolArgumentsImpl(request.args(),
-                                     new CancellationImpl(),
+                                     cancellation,
                                      new McpRequestImpl(request.request(), transport, transport.getSession(), request.meta()),
                                      ProgressImpl.NO_OP,
                                      encoderRegistries.getCurrent());

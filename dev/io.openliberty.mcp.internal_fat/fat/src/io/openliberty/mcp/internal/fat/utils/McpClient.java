@@ -22,6 +22,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThat;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -1076,6 +1077,41 @@ public class McpClient extends ExternalResource implements AutoCloseable {
          * @throws Exception if the HTTP call fails or the status does not match the expectation
          */
         public McpDetailedAuthResponse run() throws Exception {
+            HttpRequest httpRequest = buildRequest();
+            String url = httpRequest.uri().toString();
+
+            HttpResponse<String> response = httpClient.send(httpRequest, BodyHandlers.ofString());
+
+            if (!anyStatus && response.statusCode() != expectedStatus) {
+                throw new Exception("[McpClient] callMCPRaw(" + url + ") -> HTTP "
+                                    + response.statusCode() + " (expected " + expectedStatus + ")\nBody: " + response.body());
+            }
+
+            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION : protocolVersionOverride != null ? protocolVersionOverride : protocolVersion;
+
+            return new McpDetailedAuthResponse(
+                                               response.statusCode(),
+                                               response.body(),
+                                               extractRequestId(jsonRequestBody),
+                                               version,
+                                               response.headers());
+        }
+
+        /**
+         * Sends the request and returns as soon as the response headers arrive, without reading the body.
+         * <p>
+         * The caller reads the body from the returned stream, for example to read server-sent events as they arrive.
+         * Closing the stream closes the connection, which is how a client cancels a request in protocol version
+         * 2026-07-28.
+         *
+         * @return the response, whose body is the stream the server is writing to
+         * @throws Exception if the HTTP call fails
+         */
+        public HttpResponse<InputStream> openStream() throws Exception {
+            return httpClient.send(buildRequest(), BodyHandlers.ofInputStream());
+        }
+
+        private HttpRequest buildRequest() {
             String url = mcpPath != null ? (sslContext != null ? "https://" + server.getHostname() + ":" + server.getHttpDefaultSecurePort() : "http://" + server.getHostname()
                                                                                                                                                + ":" + server.getHttpDefaultPort())
                                            + contextRoot + mcpPath : getMcpUrl();
@@ -1134,21 +1170,7 @@ public class McpClient extends ExternalResource implements AutoCloseable {
                 builder.header("Authorization", "Basic " + encoded);
             }
 
-            HttpResponse<String> response = httpClient.send(builder.build(), BodyHandlers.ofString());
-
-            if (!anyStatus && response.statusCode() != expectedStatus) {
-                throw new Exception("[McpClient] callMCPRaw(" + url + ") -> HTTP "
-                                    + response.statusCode() + " (expected " + expectedStatus + ")\nBody: " + response.body());
-            }
-
-            String version = omitProtocolVersion ? DEFAULT_PROTOCOL_VERSION : protocolVersionOverride != null ? protocolVersionOverride : protocolVersion;
-
-            return new McpDetailedAuthResponse(
-                                               response.statusCode(),
-                                               response.body(),
-                                               extractRequestId(jsonRequestBody),
-                                               version,
-                                               response.headers());
+            return builder.build();
         }
 
         /**
