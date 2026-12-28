@@ -212,7 +212,9 @@ public class ProtocolVersionConfigBetaTest {
         assertEchoRejected(server, LATEST_APP, V_2025_06_18, V_2026_07_28, BETA);
         assertEchoRejected(server, LATEST_APP, V_2025_03_26, V_2026_07_28, BETA);
         assertEchoRejected(server, LATEST_APP, null, V_2026_07_28, BETA);
-        assertEquals(V_2026_07_28, initializeAndGetProtocolVersion(server, LATEST_APP, V_2025_03_26));
+        // With no header and 2025-03-26 not accepted, the handshake no longer exists. initialize is rejected with
+        // HTTP 400 and an error which lists the supported versions.
+        assertInitializeRejected(server, LATEST_APP, null, V_2025_03_26, V_2026_07_28, BETA);
     }
 
     // ---- Invalid values ----
@@ -398,7 +400,8 @@ public class ProtocolVersionConfigBetaTest {
             updateDynamicRange("latest", "latest");
             assertEchoAccepted(server, DYNAMIC_APP, V_2026_07_28);
             assertEchoRejected(server, DYNAMIC_APP, V_2025_11_25, V_2026_07_28, BETA);
-            assertEquals(V_2026_07_28, initializeAndGetProtocolVersion(server, DYNAMIC_APP, V_2025_03_26));
+            // The handshake is disabled once only 2026-07-28 is accepted (see testLatestSelectsNewestVersion)
+            assertInitializeRejected(server, DYNAMIC_APP, null, V_2025_03_26, V_2026_07_28, BETA);
 
             // An invalid range is reported, and the defaults are used instead of keeping the previous range.
             // 2025-11-25 and 2025-06-18 appear together in no other CWMCM0046E message.

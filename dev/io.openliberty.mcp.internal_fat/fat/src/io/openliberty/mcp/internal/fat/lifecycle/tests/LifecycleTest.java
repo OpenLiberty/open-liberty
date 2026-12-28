@@ -25,7 +25,9 @@ import org.junit.runner.RunWith;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 
+import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
+import io.openliberty.mcp.internal.fat.suite.McpProtocolRepeatAction;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.McpClient;
 import io.openliberty.mcp.internal.fat.utils.McpRequest;
@@ -55,7 +57,9 @@ public class LifecycleTest {
         serverLifecycle.undeployDropinApp(APP_NAME);
     }
 
+    // initialize and ping do not exist in protocol version 2026-07-28, so the tests which send them skip that repeat
     @Test
+    @SkipForRepeat(McpProtocolRepeatAction.ID_2026_07_28)
     public void testInitialization() throws Exception {
         McpRequest request = client.request("initialize", initializeParams());
 
@@ -95,6 +99,7 @@ public class LifecycleTest {
     }
 
     @Test
+    @SkipForRepeat(McpProtocolRepeatAction.ID_2026_07_28)
     public void testPing() throws Exception {
         String request = """
                         {
@@ -164,6 +169,7 @@ public class LifecycleTest {
      * still succeeds — unknown parameters must be silently ignored.
      */
     @Test
+    @SkipForRepeat(McpProtocolRepeatAction.ID_2026_07_28)
     public void testPingWithUnknownParamsIsIgnored() throws Exception {
         String request = """
                         {

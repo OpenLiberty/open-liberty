@@ -26,6 +26,7 @@ import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCErrorCode;
 import io.openliberty.mcp.internal.exceptions.jsonrpc.JSONRPCException;
 import io.openliberty.mcp.internal.requests.McpOperationPartialRequest;
 import io.openliberty.mcp.internal.requests.parsing.JsonRpcRequestTO;
+import io.openliberty.mcp.internal.testutils.MockHttpServletRequest;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
@@ -49,11 +50,8 @@ public class HeaderProtocolVersionValidationTest {
                                                               body.getJsonObject("params"));
 
             return new McpOperationPartialRequest(
-                                                  null,
-                                                  McpProtocolVersion.V_2026_07_28.getVersion(),
+                                                  new MockHttpServletRequest(json),
                                                   McpProtocolVersion.V_2026_07_28,
-                                                  null,
-                                                  null,
                                                   requestTo,
                                                   null,
                                                   null,
@@ -182,10 +180,10 @@ public class HeaderProtocolVersionValidationTest {
                                                             McpProtocolVersion.V_2026_07_28, notification);
     }
 
-    private static final McpProtocolVersion[] GA_VERSIONS = {
-                                                              McpProtocolVersion.V_2025_11_25,
-                                                              McpProtocolVersion.V_2025_06_18,
-                                                              McpProtocolVersion.V_2025_03_26
+    private static final McpProtocolVersion[] PRE_2026_07_28_VERSIONS = {
+                                                                          McpProtocolVersion.V_2025_11_25,
+                                                                          McpProtocolVersion.V_2025_06_18,
+                                                                          McpProtocolVersion.V_2025_03_26
     };
 
     /**
@@ -198,7 +196,7 @@ public class HeaderProtocolVersionValidationTest {
         McpOperationPartialRequest mismatched = requestWithMeta(
                                                                 "{\"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\"}");
 
-        for (McpProtocolVersion version : GA_VERSIONS) {
+        for (McpProtocolVersion version : PRE_2026_07_28_VERSIONS) {
             assertHeaderMismatch(version, mismatched);
         }
     }
@@ -206,7 +204,7 @@ public class HeaderProtocolVersionValidationTest {
     @Test
     public void testGaVersionsMatchingVersionAccepted() {
 
-        for (McpProtocolVersion version : GA_VERSIONS) {
+        for (McpProtocolVersion version : PRE_2026_07_28_VERSIONS) {
             McpOperationPartialRequest matching = requestWithMeta(
                                                                   "{\"io.modelcontextprotocol/protocolVersion\": \"" + version.getVersion() + "\"}");
 
@@ -223,7 +221,7 @@ public class HeaderProtocolVersionValidationTest {
         McpOperationPartialRequest noMeta = request(
                                                     "1", "{\"name\": \"echo\"}");
 
-        for (McpProtocolVersion version : GA_VERSIONS) {
+        for (McpProtocolVersion version : PRE_2026_07_28_VERSIONS) {
             HeaderValidation.validateProtocolVersionMatchesBody(version, noMeta);
         }
     }

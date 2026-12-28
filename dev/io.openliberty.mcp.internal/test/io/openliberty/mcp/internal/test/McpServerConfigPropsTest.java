@@ -20,6 +20,7 @@ import org.junit.Rule;
 import org.junit.Test;
 
 import io.openliberty.mcp.internal.McpProtocolVersion;
+import io.openliberty.mcp.internal.RequestMethod;
 import io.openliberty.mcp.internal.config.McpConfig;
 import io.openliberty.mcp.internal.config.McpServerConfigProps;
 import io.openliberty.mcp.internal.testutils.BetaPropertyRule;
@@ -124,6 +125,30 @@ public class McpServerConfigPropsTest {
         assertTrue(config.isAccepted(McpProtocolVersion.V_2025_11_25));
         assertFalse(config.isAccepted(McpProtocolVersion.V_2026_07_28));
         assertEquals(List.of(McpProtocolVersion.V_2025_11_25, McpProtocolVersion.V_2025_06_18), config.acceptedProtocolVersions());
+    }
+
+    /**
+     * Handshake methods and {@code ping} exist only before 2026-07-28
+     */
+    @Test
+    public void testHandshakeAndPingOnNewerProtocolVersions() {
+        betaProperty.set(true);
+        McpServerConfigProps onlyLatest = configWithRange(McpProtocolVersion.V_2026_07_28, McpProtocolVersion.V_2026_07_28);
+
+        // not accepted
+        assertFalse(onlyLatest.isSupportedInAnyEnabledVersion(RequestMethod.INITIALIZE));
+        assertFalse(onlyLatest.isSupportedInAnyEnabledVersion(RequestMethod.INITIALIZED));
+        assertFalse(onlyLatest.isSupportedInAnyEnabledVersion(RequestMethod.PING));
+
+        // still accepted
+        assertTrue(onlyLatest.isSupportedInAnyEnabledVersion(RequestMethod.TOOLS_LIST));
+        assertTrue(onlyLatest.isSupportedInAnyEnabledVersion(RequestMethod.TOOLS_CALL));
+        assertTrue(onlyLatest.isSupportedInAnyEnabledVersion(RequestMethod.CANCELLED));
+
+        McpServerConfigProps withOlder = configWithRange(McpProtocolVersion.V_2025_11_25, McpProtocolVersion.V_2026_07_28);
+        for (RequestMethod method : RequestMethod.values()) {
+            assertTrue(method + " should be accepted when 2025-11-25 is accepted", withOlder.isSupportedInAnyEnabledVersion(method));
+        }
     }
 
     /**

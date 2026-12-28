@@ -9,7 +9,11 @@
  *******************************************************************************/
 package io.openliberty.mcp.internal.fat.protocol;
 
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.V_2026_07_28;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertNotificationRejected;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertPingRejected;
 import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.assertUnsupportedProtocolVersionError;
+import static io.openliberty.mcp.internal.fat.protocol.ProtocolVersionRequests.Kind.BETA;
 import static io.openliberty.mcp.internal.fat.suite.McpMainServerSuite.serverLifecycle;
 import static io.openliberty.mcp.internal.fat.utils.JsonRpcResponseMatcher.jsonRpcResponse;
 import static io.openliberty.mcp.internal.fat.utils.McpClient.initializeParams;
@@ -32,11 +36,14 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.skyscreamer.jsonassert.JSONAssert;
 
+import com.ibm.websphere.simplicity.config.Mcp;
+
 import componenttest.annotation.SkipForRepeat;
 import componenttest.custom.junit.runner.FATRunner;
 import componenttest.topology.utils.HttpRequest;
 import io.openliberty.mcp.internal.fat.protocol.betaRequestApp.BetaRequestTools;
 import io.openliberty.mcp.internal.fat.suite.BetaRepeatAction;
+import io.openliberty.mcp.internal.fat.suite.McpProtocolRepeatAction;
 import io.openliberty.mcp.internal.fat.suite.McpMainServerSuite;
 import io.openliberty.mcp.internal.fat.tool.basicToolApp.BasicTools;
 import io.openliberty.mcp.internal.fat.utils.JsonRpcResponse;
@@ -52,11 +59,13 @@ import io.openliberty.mcp.internal.fat.utils.ToolResponse;
  * {@link ProtocolVersionTest}.
  */
 @RunWith(FATRunner.class)
-@SkipForRepeat(SkipForRepeat.NO_MODIFICATION)
+@SkipForRepeat({ SkipForRepeat.NO_MODIFICATION, McpProtocolRepeatAction.ID_2026_07_28 })
 public class ProtocolVersionBetaTest {
 
     // Server is managed by McpMainServerSuite — do NOT add @Server or copy the field here.
     private static final String APP_NAME = "protocolVersionBetaTest";
+    /** Configured with latest for both attributes, which is 2026-07-28 on a beta runtime */
+    private static final String LATEST_APP = "protocolVersionBetaLatestTest";
 
     private static final String[] PRE_V20260728_VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26" };
     private static final String[] INVALID_VERSIONS = { "2026-07-29", "2026-7-28", "not-a-version" };
@@ -89,11 +98,34 @@ public class ProtocolVersionBetaTest {
                                    .addPackage(BasicTools.class.getPackage())
                                    .addPackage(BetaRequestTools.class.getPackage());
         serverLifecycle.deployDropinApp(war);
+
+        WebArchive latestWar = ShrinkWrap.create(WebArchive.class, LATEST_APP + ".war")
+                                         .addPackage(BasicTools.class.getPackage());
+        serverLifecycle.deployWithConfiguration(latestWar, app -> {
+            Mcp mcp = new Mcp();
+            mcp.setStateless("true");
+            mcp.setMinProtocolVersion("latest");
+            mcp.setMaxProtocolVersion("latest");
+            app.getMcps().add(mcp);
+        });
     }
 
     @AfterClass
     public static void teardown() throws Exception {
+        serverLifecycle.undeployWithConfiguration(LATEST_APP);
         serverLifecycle.undeployDropinApp(APP_NAME);
+    }
+
+    /**
+     * Without a header 2025-03-26 is assumed, so when only latest (2026-07-28) is accepted the methods which exist
+     * only in earlier versions are rejected with HTTP 400 because of the missing header.
+     */
+    @Test
+    public void testHandshakeMethodsWithoutHeaderAreDisabledWhenOnlyLatestAccepted() throws Exception {
+        // Without a header, 2025-03-26 is assumed and is not accepted, so ping is rejected with HTTP 400.
+        assertPingRejected(serverLifecycle.getServer(), LATEST_APP, null, V_2026_07_28, BETA);
+        // A notification needs the header too, so it is rejected in the same way.
+        assertNotificationRejected(serverLifecycle.getServer(), LATEST_APP, null, "notifications/initialized", V_2026_07_28, BETA);
     }
 
     @Test

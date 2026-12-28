@@ -105,6 +105,10 @@ header.mismatch.protocol.version=The MCP-Protocol-Version header must match the 
 header.mismatch.method=The Mcp-Method header must match the method field in the request body.
 
 # Used as part of a response to a client
+# do not translate Mcp-Name, params, name
+header.mismatch.name=The Mcp-Name header must match the name field in the request params object.
+
+# Used as part of a response to a client
 # {0} = Method
 # {1} = RequestURI
 # {2} = RequestQuery
