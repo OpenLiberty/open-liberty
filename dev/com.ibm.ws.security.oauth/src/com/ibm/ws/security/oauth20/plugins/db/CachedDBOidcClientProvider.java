@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019 IBM Corporation and others.
+ * Copyright (c) 2019, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -830,17 +830,33 @@ public class CachedDBOidcClientProvider extends OAuthJDBCImpl implements OidcOAu
 
     @FFDCIgnore(com.ibm.ws.security.oauth20.exception.OAuthDataException.class)
     Connection getInitializedConnection() throws OidcServerException {
+        String methodName = "getInitializedConnection";
         Connection conn;
         try {
             conn = getDBConnection();
             conn.setAutoCommit(false);
         } catch (OAuthDataException e) {
-            throw new OidcServerException(e.getLocalizedMessage(), OIDCConstants.ERROR_SERVER_ERROR, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e);
+            logAndThrowConnectionException(methodName, e);
+            return null; // not reached
         } catch (SQLException e) {
-            throw new OidcServerException(e.getLocalizedMessage(), OIDCConstants.ERROR_SERVER_ERROR, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e);
+            logAndThrowConnectionException(methodName, e);
+            return null; // not reached
         }
 
         return conn;
+    }
+
+    /**
+     * Logs the connection failure with its full details in the server log, and throws an OidcServerException whose message
+     * does not include the underlying exception message. That message can contain sensitive information such as the database
+     * host name, IP address, and port, and must not be returned to the browser.
+     */
+    private void logAndThrowConnectionException(String methodName, Exception e) throws OidcServerException {
+        // The full exception, including the sensitive message, is logged on the server only.
+        _log.logp(Level.SEVERE, CLASS, methodName, e.getMessage(), e);
+        Tr.error(tc, "ERROR_GETTING_DB_CONNECTION");
+        String genericMessage = Tr.formatMessage(tc, "ERROR_GETTING_DB_CONNECTION");
+        throw new OidcServerException(genericMessage, OIDCConstants.ERROR_SERVER_ERROR, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e);
     }
 
     private static OidcBaseClientDBModel getOidcBaseClientDBModel(String componentId, OidcBaseClient client, int enabled) {

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 1997, 2022 IBM Corporation and others.
+ * Copyright (c) 1997, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -29,6 +29,7 @@ import com.ibm.oauth.core.api.OAuthResult;
 import com.ibm.oauth.core.api.attributes.AttributeList;
 import com.ibm.oauth.core.api.error.OAuthConfigurationException;
 import com.ibm.oauth.core.api.error.OAuthException;
+import com.ibm.oauth.core.api.error.OidcServerException;
 import com.ibm.oauth.core.api.error.oauth20.OAuth20AccessDeniedException;
 import com.ibm.oauth.core.api.error.oauth20.OAuth20DuplicateParameterException;
 import com.ibm.oauth.core.api.error.oauth20.OAuth20Exception;
@@ -143,6 +144,15 @@ public class OAuth20AuthorizeRequestExceptionHandler implements
                          * Simply inform the resource owner
                          */
                         try {
+                            /*
+                             * Server side failures must not be reported as 200 OK.
+                             */
+                            if (e2 instanceof OidcServerException) {
+                                int httpStatus = ((OidcServerException) e2).getHttpStatus();
+                                if (httpStatus >= 500 && httpStatus < 600) {
+                                    rsp.setStatus(httpStatus);
+                                }
+                            }
                             /*
                              * Here is where the error response is written to
                              * the page. Add any additional custom UI
