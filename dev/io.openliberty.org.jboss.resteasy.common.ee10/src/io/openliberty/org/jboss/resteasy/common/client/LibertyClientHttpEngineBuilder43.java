@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022 IBM Corporation and others.
+ * Copyright (c) 2022, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -12,6 +12,7 @@
  *******************************************************************************/
 package io.openliberty.org.jboss.resteasy.common.client;
 
+import java.net.ProxySelector;
 import java.security.AccessController;
 import java.security.PrivilegedAction;
 
@@ -27,6 +28,7 @@ import org.apache.http.client.config.RequestConfig;
 import org.apache.http.conn.HttpClientConnectionManager;
 import org.apache.http.impl.client.BasicCredentialsProvider;
 import org.apache.http.impl.client.HttpClientBuilder;
+import org.apache.http.impl.conn.SystemDefaultRoutePlanner;
 import org.jboss.resteasy.client.jaxrs.ClientHttpEngine;
 import org.jboss.resteasy.client.jaxrs.ClientHttpEngineBuilder;
 import org.jboss.resteasy.client.jaxrs.ResteasyClientBuilder;
@@ -41,6 +43,8 @@ import com.ibm.websphere.ras.annotation.Sensitive;
  * comments.
  */
 public class LibertyClientHttpEngineBuilder43 extends ClientHttpEngineBuilder43 {
+
+    private static final String USE_JVM_PROXY_SETTINGS = "io.openliberty.restfulWS.client.useJvmProxySettings";
 
     private ResteasyClientBuilder that;
 
@@ -90,6 +94,8 @@ public class LibertyClientHttpEngineBuilder43 extends ClientHttpEngineBuilder43 
                                              new UsernamePasswordCredentials(str(proxyUser), str(proxyPass)));
                 httpClientBuilder.setDefaultCredentialsProvider(credsProvider);
             }
+        } else if (Boolean.getBoolean(USE_JVM_PROXY_SETTINGS)) {
+            httpClientBuilder.setRoutePlanner(new SystemDefaultRoutePlanner(ProxySelector.getDefault()));
         }
         return httpClientBuilder.build();
     }
