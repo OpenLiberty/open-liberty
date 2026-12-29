@@ -40,10 +40,8 @@ import componenttest.topology.impl.LibertyServerFactory;
 /**
  * DT509529: Tests the useTLS13, pqcEnable and fipsPreferred attributes of the pluginConfiguration element.
  *
- * The attributes are beta fenced, so pqcServer runs with -Dcom.ibm.ws.beta.edition=true in jvm.options.
  * Each test switches to its own server configuration from publish/files/pqc, generates plugin-cfg.xml
  * with the pluginUtility command, and checks the Config element and the messages log.
- * The behavior outside the beta edition is covered by the PluginGeneratorTest unit tests.
  */
 @RunWith(FATRunner.class)
 public class PluginUtilityPQCTest {
