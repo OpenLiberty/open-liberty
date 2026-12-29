@@ -172,6 +172,13 @@ public class URLHandler {
         // resolveAndTruncateURI will truncate the URI at the first ; in the URI Path for us (must match WebContainer)
         uriName = WSUtil.resolveAndTruncateURI(uriName);
 
+        // Ensure the URI always has a leading slash for security constraint matching
+        if (uriName == null || uriName.isEmpty()) {
+            uriName = "/";
+        } else if (!uriName.startsWith("/")) {
+            uriName = "/" + uriName;
+        }
+
         //we need to ensure we are following the java EE spec and handle a colon in the uri
         if (uriName.indexOf(":") >= 0) {
             uriName = uriName.replaceAll(":", "%3A");
