@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2022 IBM Corporation and others.
+ * Copyright (c) 2021, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -101,7 +101,10 @@ public class CacheConfigUtil {
         final URI configuredUri;
         if (uriValue != null) {
             try {
-                configuredUri = new URI(uriValue);
+                if (uriValue.regionMatches(true, 0, "file:", 0, 5)) {
+			uriValue = uriValue.replace(" ", "%20");
+		}
+		configuredUri = new URI(uriValue);
             } catch (URISyntaxException e) {
                 throw new IllegalArgumentException(Tr.formatMessage(tc, "INCORRECT_URI_SYNTAX", e), e);
             }
