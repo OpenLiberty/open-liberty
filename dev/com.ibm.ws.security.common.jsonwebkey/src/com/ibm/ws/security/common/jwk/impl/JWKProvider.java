@@ -157,7 +157,7 @@ public class JWKProvider {
     }
 
     boolean isValidJwkAlgorithm(String alg) {
-        return KeyAlgorithmChecker.isRSAlgorithm(alg) || KeyAlgorithmChecker.isESAlgorithm(alg);
+        return KeyAlgorithmChecker.isRSAlgorithm(alg) || KeyAlgorithmChecker.isESAlgorithm(alg) || KeyAlgorithmChecker.isMlDsaAlgorithm(alg);
     }
 
     JWK generateJwkForValidAlgorithmWithExistingKeys(String alg, int size, PublicKey publicKey, PrivateKey privateKey) {
@@ -166,6 +166,8 @@ public class JWKProvider {
             jwk = generateRsaJwkWithExistingKeys(alg, publicKey, privateKey);
         } else if (KeyAlgorithmChecker.isESAlgorithm(alg)) {
             jwk = generateEcJwkWithExistingKeys(alg, publicKey, privateKey);
+        } else if (KeyAlgorithmChecker.isMlDsaAlgorithm(alg)) {
+            jwk = generateAkpJwkWithExistingKeys(alg, publicKey, privateKey);
         }
         if (jwk != null) {
             jwk.generateKey();
@@ -187,12 +189,26 @@ public class JWKProvider {
         return jwk;
     }
 
+    JWK generateAkpJwkWithExistingKeys(String alg, PublicKey publicKey, PrivateKey privateKey) {
+        return Jose4jAlgorithmKeyPairJWK.getInstance(alg, use, publicKey, privateKey, publicKeyKid);
+    }
+
     JWK generateJwkForValidAlgorithm(String alg, int size) {
         JWK jwk = null;
         if (KeyAlgorithmChecker.isRSAlgorithm(alg)) {
             jwk = generateRsaJWK(alg, size);
         } else if (KeyAlgorithmChecker.isESAlgorithm(alg)) {
             jwk = generateEcJwk(alg);
+        } else if (KeyAlgorithmChecker.isMlDsaAlgorithm(alg)) {
+            jwk = generateAkpJwk(alg);
+        }
+        return jwk;
+    }
+
+    protected JWK generateAkpJwk(String alg) {
+        JWK jwk = Jose4jAlgorithmKeyPairJWK.getInstance(alg, use);
+        if (jwk != null) {
+            jwk.generateKey();
         }
         return jwk;
     }

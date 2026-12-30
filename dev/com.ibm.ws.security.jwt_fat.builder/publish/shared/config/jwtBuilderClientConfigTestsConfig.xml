@@ -304,6 +304,13 @@
 		keyStoreRef="key_allSigAlg"
 		keyAlias="es256" />		
 
+	<!-- TODO: add keyStoreRef after adding mldsa key into keystore -->
+	<jwtBuilder
+		id="jwkEnabled_ML-DSA-44"
+		issuer="testIssuer"
+		jwkEnabled="true"
+		signatureAlgorithm="ML-DSA-44" />
+
 	<jwtBuilder
 		id="jwkEnabled_ES384"
 		issuer="testIssuer"

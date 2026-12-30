@@ -175,6 +175,9 @@ public class ConsumerUtil {
         } else if (KeyAlgorithmChecker.isESAlgorithm(signatureAlgorithm)) {
             signingKey = getSigningKeyForES(config, jwtContext, mpConfigProps, signatureAlgorithm);
             isAsymmetricAlgorithm = true;
+        } else if (KeyAlgorithmChecker.isMlDsaAlgorithm(signatureAlgorithm)) {
+            signingKey = getSigningKeyForMlDsa(config, jwtContext, mpConfigProps, signatureAlgorithm);
+            isAsymmetricAlgorithm = true;
         }
         if (isAsymmetricAlgorithm) {
             if (!KeyAlgorithmChecker.isPublicKeyValidType(signingKey, signatureAlgorithm)) {
@@ -430,6 +433,11 @@ public class ConsumerUtil {
     }
 
     Key getSigningKeyForES(JwtConsumerConfig config, JwtContext jwtContext, MpConfigProperties mpConfigProps, String signatureAlgorithm)
+            throws KeyException, KeyStoreException {
+        return getKeyFromJwkOrTrustStore(config, jwtContext, mpConfigProps, signatureAlgorithm);
+    }
+
+    Key getSigningKeyForMlDsa(JwtConsumerConfig config, JwtContext jwtContext, MpConfigProperties mpConfigProps, String signatureAlgorithm)
             throws KeyException, KeyStoreException {
         return getKeyFromJwkOrTrustStore(config, jwtContext, mpConfigProps, signatureAlgorithm);
     }

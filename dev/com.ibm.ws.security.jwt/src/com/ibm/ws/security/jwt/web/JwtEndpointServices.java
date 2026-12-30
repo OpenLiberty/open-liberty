@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2022 IBM Corporation and others.
+ * Copyright (c) 2016, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -297,13 +297,16 @@ public class JwtEndpointServices {
 
     boolean isPossibleJwkAlgorithm(String signatureAlgorithm) {
         return (KeyAlgorithmChecker.isRSAlgorithm(signatureAlgorithm)
-                || KeyAlgorithmChecker.isESAlgorithm(signatureAlgorithm));
+                || KeyAlgorithmChecker.isESAlgorithm(signatureAlgorithm)
+                || KeyAlgorithmChecker.isMlDsaAlgorithm(signatureAlgorithm));
     }
 
     String getAcceptableJwkSignatureAlgorithms() {
         return Constants.SIGNATURE_ALG_RS256 + ", " + Constants.SIGNATURE_ALG_RS384 + ", "
                 + Constants.SIGNATURE_ALG_RS512 + ", " + Constants.SIGNATURE_ALG_ES256 + ", "
-                + Constants.SIGNATURE_ALG_ES384 + ", " + Constants.SIGNATURE_ALG_ES512;
+                + Constants.SIGNATURE_ALG_ES384 + ", " + Constants.SIGNATURE_ALG_ES512 + ", "
+                + Constants.SIGNATURE_ALG_ML_DSA_44 + ", " + Constants.SIGNATURE_ALG_ML_DSA_65 + ", "
+                + Constants.SIGNATURE_ALG_ML_DSA_87;
     }
 
     /**
