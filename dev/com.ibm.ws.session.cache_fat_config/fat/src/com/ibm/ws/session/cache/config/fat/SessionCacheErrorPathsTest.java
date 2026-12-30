@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2018, 2025 IBM Corporation and others.
+ * Copyright (c) 2018, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -28,6 +28,11 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.Files;
 
 import org.junit.After;
 import org.junit.BeforeClass;
@@ -245,6 +250,40 @@ public class SessionCacheErrorPathsTest extends FATServletClient {
                               "SRVE0297E.*NullPointerException" // We get this if the serialization service is unavailable during the post-servlet processing due to the web app being taken down
             );
         }
+    }
+
+    @Test
+    public void testURIWithSpacesAsValid() throws Exception {
+        // create copy of valid hazelcast config
+        Path original = Paths.get(server.getUserDir(), "shared/resources/hazelcast", hazelcastConfigFile);
+        Path copy = original.resolveSibling("hazelcast config.xml");
+        Files.copy(original, copy, StandardCopyOption.REPLACE_EXISTING);
+
+        // start the server
+        ServerConfiguration config = savedConfig.clone();
+        config.getHttpSessionCaches().get(0).setUri("file:///" + copy.toString());
+        server.updateServerConfiguration(config);
+        server.startServer(testName.getMethodName() + ".log");
+
+        try {
+            List<String> session = new ArrayList<>();
+
+            run("testSetAttributeOnly&attribute=uriTest&value=test", session);
+
+            run("testGetAttribute&attribute=uriTest&value=test", session);
+
+            run("testCacheContains&useURI=true&attribute=uriTest&value=test", session);
+
+            run("invalidateSession", session);
+        } finally {
+            server.stopServer("SRVE8059E", // An unexpected exception occurred when trying to retrieve the session context java.lang.RuntimeException: Internal Server Error
+                              "SESN0307E", // An exception occurred when trying to initialize the cache. Exception is javax.cache.CacheException: Error opening URI
+                              "SRVE0297E.*NullPointerException" // We get this if the serialization service is unavailable during the post-servlet processing due to the web app being taken down
+            );
+        }
+
+        // cleanup
+        Files.delete(copy);
     }
 
     /**
