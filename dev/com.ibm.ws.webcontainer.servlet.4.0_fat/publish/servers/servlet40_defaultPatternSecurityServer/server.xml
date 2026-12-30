@@ -1,0 +1,32 @@
+<!--
+    Copyright (c) 2026 IBM Corporation and others.
+    All rights reserved. This program and the accompanying materials
+    are made available under the terms of the Eclipse Public License 2.0
+    which accompanies this distribution, and is available at
+    http://www.eclipse.org/legal/epl-2.0/
+
+    SPDX-License-Identifier: EPL-2.0
+-->
+<server description="Server for testing default pattern security constraints in Servlet 4.0">
+
+    <include location="../fatTestPorts.xml"/>
+
+    <featureManager>
+        <feature>servlet-4.0</feature>
+        <feature>appSecurity-3.0</feature>
+    </featureManager>
+
+    <keyStore id="defaultKeyStore" password="{xor}EzY9Oi0rJg==" />
+
+    <basicRegistry id="basic" realm="BasicRealm">
+        <user name="staffUser" password="password" />
+        <user name="normalUser" password="password" />
+        <group name="staff">
+            <member name="staffUser" />
+        </group>
+        <group name="users">
+            <member name="normalUser" />
+        </group>
+    </basicRegistry>
+
+</server>

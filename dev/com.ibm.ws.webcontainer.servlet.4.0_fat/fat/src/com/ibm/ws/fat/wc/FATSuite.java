@@ -22,6 +22,7 @@ import com.ibm.ws.fat.wc.tests.WC5GetContextPath;
 import com.ibm.ws.fat.wc.tests.WC5JakartaServletTest;
 import com.ibm.ws.fat.wc.tests.WCAddJspFileTest;
 import com.ibm.ws.fat.wc.tests.WCApplicationMBeanStatusTest;
+import com.ibm.ws.fat.wc.tests.WCDefaultPatternSecurityTest;
 import com.ibm.ws.fat.wc.tests.WCContextRootPrecedence;
 import com.ibm.ws.fat.wc.tests.WCEncodingTest;
 import com.ibm.ws.fat.wc.tests.WCFileUpLoadFileCountMaxPropertyTest;
@@ -96,7 +97,8 @@ import componenttest.rules.repeater.RepeatTests;
                 WCServerMiscTest.class,
                 WCServerPropertyTest.class,
                 WCTestEncodedX590.class,
-                WCServletContextUnsupportedOperationExceptionTest.class
+                WCServletContextUnsupportedOperationExceptionTest.class,
+                WCDefaultPatternSecurityTest.class
 
 })
 
