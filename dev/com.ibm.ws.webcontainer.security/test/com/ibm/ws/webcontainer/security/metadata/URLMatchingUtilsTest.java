@@ -183,4 +183,50 @@ public class URLMatchingUtilsTest {
                     URLMatchingUtils.isExtensionMatch("/path/img.jpg", "*.jpg"));
     }
 
+    @Test
+    public void isDefaultMatch_match() {
+        assertTrue("Single slash should be default match",
+                    URLMatchingUtils.isDefaultMatch("/"));
+    }
+
+    @Test
+    public void isDefaultMatch_noMatch() {
+        assertFalse("Wildcard slash should not be default match",
+                    URLMatchingUtils.isDefaultMatch("/*"));
+        assertFalse("Empty string should not be default match",
+                    URLMatchingUtils.isDefaultMatch(""));
+        assertFalse("Specific path should not be default match",
+                    URLMatchingUtils.isDefaultMatch("/path"));
+    }
+
+    @Test
+    public void isContextRootMatch_match() {
+        assertTrue("Empty pattern with root URI should be context root match",
+                    URLMatchingUtils.isContextRootMatch("/", ""));
+    }
+
+    @Test
+    public void isContextRootMatch_noMatch() {
+        assertFalse("Empty pattern with non-root URI should not match",
+                    URLMatchingUtils.isContextRootMatch("/data.txt", ""));
+        assertFalse("Non-empty pattern should not match",
+                    URLMatchingUtils.isContextRootMatch("/", "/*"));
+    }
+
+    @Test
+    public void performUrlMatch_defaultFallback() {
+        java.util.List<String> patterns = java.util.Arrays.asList("/", "*.jpg");
+        assertEquals("Unmapped path should fall back to default pattern",
+                     "/", URLMatchingUtils.performUrlMatch("/salaries/2026", patterns));
+        assertEquals("Extension match should take precedence over default pattern",
+                     "*.jpg", URLMatchingUtils.performUrlMatch("/photo.jpg", patterns));
+    }
+
+    @Test
+    public void performUrlMatch_contextRoot() {
+        java.util.List<String> patterns = java.util.Arrays.asList("", "/other/*");
+        assertEquals("Root URI should match empty pattern",
+                     "", URLMatchingUtils.performUrlMatch("/", patterns));
+    }
+
 }

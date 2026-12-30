@@ -48,6 +48,14 @@ public class CollectionMatch {
         return MatchType.EXTENSION_MATCH.equals(matchType);
     }
 
+    public boolean isDefaultMatch() {
+        return MatchType.DEFAULT_MATCH.equals(matchType);
+    }
+
+    public boolean isContextRootMatch() {
+        return MatchType.CONTEXT_ROOT_MATCH.equals(matchType);
+    }
+
     public boolean isDenyMatch() {
         return MatchType.DENY_MATCH.equals(matchType);
     }
@@ -64,6 +72,8 @@ public class CollectionMatch {
         EXACT_MATCH,
         PATH_MATCH,
         EXTENSION_MATCH,
+        DEFAULT_MATCH,
+        CONTEXT_ROOT_MATCH,
         NO_MATCH,
         DENY_MATCH,
         DENY_MATCH_BY_OMISSION,

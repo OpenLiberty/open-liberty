@@ -19,6 +19,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.After;
@@ -523,6 +525,86 @@ public class WebResourceCollectionTest {
             WebResourceCollection webResourceCollection = new WebResourceCollection(multipleAllURL, emtpyMethods, omissionMethods);
             assertTrue("The method must be listed.", webResourceCollection.isMethodListed(multipleBothMethods[0]));
             assertFalse("The method must not be listed.", webResourceCollection.isMethodListed("FOO"));
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void performUrlMatch_defaultPatternFallback() {
+        final String methodName = "performUrlMatch_defaultPatternFallback";
+        try {
+            List<String> urlPatterns = Collections.singletonList("/");
+            List<String> methods = Collections.emptyList();
+            WebResourceCollection webResourceCollection = new WebResourceCollection(urlPatterns, methods);
+
+            // Exact root URL matches exactly
+            CollectionMatch rootMatch = webResourceCollection.performUrlMatch("/");
+            assertNotNull("Root path must match", rootMatch);
+            assertTrue("Root path should be exact match", rootMatch.isExactMatch());
+
+            // Sub-paths fall back to default match
+            CollectionMatch subMatch1 = webResourceCollection.performUrlMatch("/salaries/2026");
+            assertNotNull("Sub-path /salaries/2026 must match default pattern", subMatch1);
+            assertTrue("Sub-path should be default match", subMatch1.isDefaultMatch());
+
+            CollectionMatch subMatch2 = webResourceCollection.performUrlMatch("/data.txt");
+            assertNotNull("Sub-path /data.txt must match default pattern", subMatch2);
+            assertTrue("Sub-path should be default match", subMatch2.isDefaultMatch());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void performUrlMatch_contextRootPattern() {
+        final String methodName = "performUrlMatch_contextRootPattern";
+        try {
+            List<String> urlPatterns = Collections.singletonList("");
+            List<String> methods = Collections.emptyList();
+            WebResourceCollection webResourceCollection = new WebResourceCollection(urlPatterns, methods);
+
+            // Context root matches empty pattern
+            CollectionMatch rootMatch = webResourceCollection.performUrlMatch("/");
+            assertNotNull("Context root must match", rootMatch);
+            assertTrue("Context root should match empty pattern", rootMatch.isContextRootMatch());
+
+            // Sub-paths do not match context root pattern
+            CollectionMatch subMatch = webResourceCollection.performUrlMatch("/data.txt");
+            assertNull("Sub-paths should not match context root pattern", subMatch);
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void performUrlMatch_precedenceWithDefault() {
+        final String methodName = "performUrlMatch_precedenceWithDefault";
+        try {
+            List<String> urlPatterns = Arrays.asList("/", "*.txt", "/admin/*", "/login");
+            List<String> methods = Collections.emptyList();
+            WebResourceCollection webResourceCollection = new WebResourceCollection(urlPatterns, methods);
+
+            // 1. Exact match has highest priority
+            CollectionMatch loginMatch = webResourceCollection.performUrlMatch("/login");
+            assertNotNull(loginMatch);
+            assertTrue("Expected exact match", loginMatch.isExactMatch());
+
+            // 2. Longest prefix has 2nd priority
+            CollectionMatch adminMatch = webResourceCollection.performUrlMatch("/admin/data.txt");
+            assertNotNull(adminMatch);
+            assertTrue("Expected path match", adminMatch.isPathMatch());
+            assertEquals("/admin/*", adminMatch.getUrlPattern());
+
+            // 3. Extension match has 3rd priority
+            CollectionMatch txtMatch = webResourceCollection.performUrlMatch("/file.txt");
+            assertNotNull(txtMatch);
+            assertTrue("Expected extension match", txtMatch.isExtensionMatch());
+
+            // 4. Default match has fallback priority
+            CollectionMatch defaultMatch = webResourceCollection.performUrlMatch("/salaries/2026");
+            assertNotNull(defaultMatch);
+            assertTrue("Expected default match", defaultMatch.isDefaultMatch());
         } catch (Throwable t) {
             outputMgr.failWithThrowable(methodName, t);
         }

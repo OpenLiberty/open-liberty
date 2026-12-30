@@ -99,13 +99,16 @@ public class MatchResponse {
      * 2. Else if path match with longest URL pattern, then override previous path match responses.
      * 3. Else if path match with same length as longest URL pattern found, then merge with previous path match responses.
      * 4. Else if extension match, then merge with previous extension match responses.
+     * 5. Else if default match, then merge with previous default match responses.
+     *
+     * A context root match is aggregated as an exact match.
      * </pre>
      * 
      * @param responseAggregate
      * @return The aggregated responses.
      */
     public ResponseAggregate aggregateResponse(ResponseAggregate responseAggregate) {
-        if (collectionMatch.isExactMatch()) {
+        if (collectionMatch.isExactMatch() || collectionMatch.isContextRootMatch()) {
             MatchResponse exactMatchResponse = merge(responseAggregate.getExactMatchResponse());;
             responseAggregate.setExactMatchResponse(exactMatchResponse);
         } else if (collectionMatch.isPathMatch() && collectionMatch.getUrlPattern().length() > responseAggregate.getLongestPathUrlPattern().length()) {
@@ -118,6 +121,9 @@ public class MatchResponse {
         } else if (collectionMatch.isExtensionMatch()) {
             MatchResponse extensionMatchResponse = merge(responseAggregate.getExtensionMatchResponse());
             responseAggregate.setExtensionMatchResponse(extensionMatchResponse);
+        } else if (collectionMatch.isDefaultMatch()) {
+            MatchResponse defaultMatchResponse = merge(responseAggregate.getDefaultMatchResponse());
+            responseAggregate.setDefaultMatchResponse(defaultMatchResponse);
         } else if (collectionMatch.isDenyMatch()) {
             MatchResponse denyMatchResponse = merge(responseAggregate.getDenyMatchResponse());
             responseAggregate.setDenyMatchResponse(denyMatchResponse);
@@ -161,9 +167,9 @@ public class MatchResponse {
      */
     protected boolean mergeSSLRequired(boolean otherSSLRequired) {
         boolean mergedSSLRequired = false;
-        if (collectionMatch.isExactMatch()) {
+        if (collectionMatch.isExactMatch() || collectionMatch.isContextRootMatch()) {
             mergedSSLRequired = sslRequired && otherSSLRequired;
-        } else if (collectionMatch.isPathMatch() || collectionMatch.isExtensionMatch()) {
+        } else if (collectionMatch.isPathMatch() || collectionMatch.isExtensionMatch() || collectionMatch.isDefaultMatch()) {
             mergedSSLRequired = sslRequired || otherSSLRequired;
         }
         return mergedSSLRequired;

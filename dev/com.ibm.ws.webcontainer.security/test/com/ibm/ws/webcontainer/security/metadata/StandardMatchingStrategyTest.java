@@ -393,6 +393,65 @@ public class StandardMatchingStrategyTest {
     }
 
     @Test
+    public void performMatch_DefaultPattern_MatchesSubpath() {
+        final String methodName = "performMatch_DefaultPattern_MatchesSubpath";
+        try {
+            String resourceName = "/salaries/2026";
+            String method = STANDARD_GET;
+            List<SecurityConstraint> securityConstraints = createSecurityConstraints("/", oneStandardMethod, testRoles);
+            SecurityConstraintCollection securityConstraintCollection = new SecurityConstraintCollectionImpl(securityConstraints);
+
+            MatchResponse matchResponse = matchingStrategy.performMatch(securityConstraintCollection, resourceName, method);
+
+            assertEquals("Default constraint on '/' must match subpath.", testRoles, matchResponse.getRoles());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void performMatch_DefaultPattern_PrecludedMatch() {
+        final String methodName = "performMatch_DefaultPattern_PrecludedMatch";
+        try {
+            String resourceName = "/data.txt";
+            String method = STANDARD_GET;
+            List<SecurityConstraint> securityConstraints = constraintsTwoSameOnePrecluded("/", oneStandardMethod, testRoles, emptyRoles);
+            SecurityConstraintCollection securityConstraintCollection = new SecurityConstraintCollectionImpl(securityConstraints);
+
+            MatchResponse matchResponse = matchingStrategy.performMatch(securityConstraintCollection, resourceName, method);
+
+            assertTrue("Default constraint with empty auth-constraint must preclude access.", matchResponse.isAccessPrecluded());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void performMatch_ExactTakesPrecedenceOverDefault() {
+        final String methodName = "performMatch_ExactTakesPrecedenceOverDefault";
+        try {
+            String method = STANDARD_GET;
+            SecurityConstraintsBuilder securityConstraintsBuilder = new SecurityConstraintsBuilder();
+            securityConstraintsBuilder.buildWebResourceCollection(oneStandardMethod, "/");
+            securityConstraintsBuilder.buildSecurityConstraint(testRoles, false, false, false, false);
+            securityConstraintsBuilder.buildWebResourceCollection(oneStandardMethod, ONE_EXACT_URL);
+            securityConstraintsBuilder.buildSecurityConstraint(developerRoles, false, false, false, false);
+            List<SecurityConstraint> securityConstraints = securityConstraintsBuilder.getSecurityConstraints();
+            SecurityConstraintCollection securityConstraintCollection = new SecurityConstraintCollectionImpl(securityConstraints);
+
+            // Request to exact URL gets developerRoles
+            MatchResponse exactResponse = matchingStrategy.performMatch(securityConstraintCollection, ONE_EXACT_URL, method);
+            assertEquals("Exact match must take precedence over default match.", developerRoles, exactResponse.getRoles());
+
+            // Request to unmapped path gets testRoles from default pattern
+            MatchResponse defaultResponse = matchingStrategy.performMatch(securityConstraintCollection, "/unmapped/path", method);
+            assertEquals("Unmapped path must get default constraint roles.", testRoles, defaultResponse.getRoles());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
     public void isStandardHttpMethod() {
         final String methodName = "isStandardHttpMethod";
         try {

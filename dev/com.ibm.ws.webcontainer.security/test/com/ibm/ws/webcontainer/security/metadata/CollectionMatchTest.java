@@ -116,4 +116,28 @@ public class CollectionMatchTest {
         }
     }
 
+    @Test
+    public void testIsDefaultMatch() {
+        final String methodName = "testIsDefaultMatch";
+        try {
+            String urlPattern = "/";
+            CollectionMatch match = new CollectionMatch(urlPattern, MatchType.DEFAULT_MATCH);
+            assertTrue("The match must be default match.", match.isDefaultMatch());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void testIsContextRootMatch() {
+        final String methodName = "testIsContextRootMatch";
+        try {
+            String urlPattern = "";
+            CollectionMatch match = new CollectionMatch(urlPattern, MatchType.CONTEXT_ROOT_MATCH);
+            assertTrue("The match must be context root match.", match.isContextRootMatch());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
 }
