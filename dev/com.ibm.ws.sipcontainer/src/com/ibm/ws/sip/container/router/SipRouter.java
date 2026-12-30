@@ -905,22 +905,14 @@ public class SipRouter {
         if (c_logger.isTraceEntryExitEnabled()) {
             c_logger.traceEntry(this, "handleAsynchWorkRequest");
         }
-    	
-        ServerTransaction serverTransaction = m_transactionTable.createServerTransaction(request);
-        
-        if (c_logger.isTraceDebugEnabled()) {
-            c_logger.traceDebug(this, "handleAsynchWorkRequest",
-                    "serverTransaction=" + serverTransaction);
-        }
-        
-        // Bind the request to the transaction
-        request.setTransaction(serverTransaction);
 
-        
-        
-        // Continue processing
-        processAsynchWorkRequest(request);
-        
+        // ASYNWORK requests arriving over the network are completely disabled in Open Liberty
+        // as clustering/HA for the SIP container is not supported.
+        if (c_logger.isErrorEnabled()) {
+            c_logger.error("Rejecting incoming ASYNWORK request. Remote asynchronous work is disabled.");
+        }
+        sendErrorResponse(request, SipServletResponse.SC_FORBIDDEN);
+
         if (c_logger.isTraceEntryExitEnabled()) {
             c_logger.traceExit(this, "handleAsynchWorkRequest");
         }
