@@ -18,22 +18,23 @@ package com.ibm.ws.webcontainer.security.metadata;
  */
 public class ResponseAggregate {
 
-    private MatchResponse defaultMatchResponse;
+    private MatchResponse defaultResponse;
     private MatchResponse exactMatchResponse = null;
     private MatchResponse pathMatchResponse = null;
     private MatchResponse extensionMatchResponse = null;
+    private MatchResponse defaultMatchResponse = null;
     private MatchResponse denyMatchResponse = null;
     private MatchResponse denyMatchByOmissionResponse = null;
     private final MatchResponse permitResponse = null;
     private String longestPathUrlPattern = "";
 
     /**
-     * Constructs a ResponseAggregate with a default match response.
-     * 
-     * @param defaultMatchResponse
+     * Constructs a ResponseAggregate with a default response.
+     *
+     * @param defaultResponse
      */
-    public ResponseAggregate(MatchResponse defaultMatchResponse) {
-        this.defaultMatchResponse = defaultMatchResponse;
+    public ResponseAggregate(MatchResponse defaultResponse) {
+        this.defaultResponse = defaultResponse;
     }
 
     public void setExactMatchResponse(MatchResponse exactMatchResponse) {
@@ -58,6 +59,14 @@ public class ResponseAggregate {
 
     public MatchResponse getExtensionMatchResponse() {
         return extensionMatchResponse;
+    }
+
+    public void setDefaultMatchResponse(MatchResponse defaultMatchResponse) {
+        this.defaultMatchResponse = defaultMatchResponse;
+    }
+
+    public MatchResponse getDefaultMatchResponse() {
+        return defaultMatchResponse;
     }
 
     public void setDenyMatchResponse(MatchResponse denyMatchResponse) {
@@ -95,7 +104,9 @@ public class ResponseAggregate {
      * Exact match has first priority.
      * Path match comes next.
      * Extension match comes after path match.
-     * No Match comes last.
+     * Default match ("/") comes after extension match.
+     * Deny match comes after default match.
+     * The default response comes last.
      * </pre>
      * 
      * @return The match response.
@@ -117,19 +128,21 @@ public class ResponseAggregate {
             matchResponse = pathMatchResponse;
         } else if (extensionMatchResponse != null) {
             matchResponse = extensionMatchResponse;
+        } else if (defaultMatchResponse != null) {
+            matchResponse = defaultMatchResponse;
         } else if (denyMatchResponse != null) {
             matchResponse = MatchResponse.DENY_MATCH_RESPONSE;
         } else if (denyMatchByOmissionResponse != null && exactMatchResponse == null) {
             matchResponse = MatchResponse.DENY_MATCH_RESPONSE;
         } else {
-            matchResponse = defaultMatchResponse;
+            matchResponse = defaultResponse;
         }
 
         return matchResponse;
     }
 
-    public void setDefaultResponse(MatchResponse defaultMatchResponse) {
-        this.defaultMatchResponse = defaultMatchResponse;
+    public void setDefaultResponse(MatchResponse defaultResponse) {
+        this.defaultResponse = defaultResponse;
     }
 
 }

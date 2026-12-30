@@ -36,6 +36,7 @@ import com.ibm.ws.webcontainer.servlet31.fat.tests.PrivateHeaderTest;
 import com.ibm.ws.webcontainer.servlet31.fat.tests.ServletMappingTests;
 import com.ibm.ws.webcontainer.servlet31.fat.tests.VHServerHttpUnit;
 import com.ibm.ws.webcontainer.servlet31.fat.tests.WCServerHttpUnit;
+import com.ibm.ws.webcontainer.servlet31.fat.tests.WCDefaultPatternSecurityTest;
 import com.ibm.ws.webcontainer.servlet31.fat.tests.WCServerTest;
 import com.ibm.ws.webcontainer.servlet31.fat.tests.WCServletContextUnsupportedOperationExceptionTest;
 
@@ -65,7 +66,8 @@ import componenttest.topology.impl.LibertyServer;
                 PrivateHeaderTest.class,
                 DecodeUrlPlusSignTests.class,
                 ServletMappingTests.class,
-                PH62271Test.class
+                PH62271Test.class,
+                WCDefaultPatternSecurityTest.class
 })
 public class FATSuite {
 

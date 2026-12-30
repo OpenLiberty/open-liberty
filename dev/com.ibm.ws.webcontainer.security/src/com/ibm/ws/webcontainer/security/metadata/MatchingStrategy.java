@@ -173,7 +173,7 @@ public abstract class MatchingStrategy {
                 bestMatch = selectBestCollectionMatch(bestMatch, currentMatch);
             }
 
-            if (bestMatch != null && bestMatch.isExactMatch()) {
+            if (bestMatch != null && (bestMatch.isExactMatch() || bestMatch.isContextRootMatch())) {
                 break;
             }
         }
@@ -199,9 +199,10 @@ public abstract class MatchingStrategy {
     protected abstract CollectionMatch getCollectionMatchForWebResourceCollection(WebResourceCollection webResourceCollection, String resourceName, String method);
 
     /**
-     * Exact match is best,
+     * Exact match (or context root match) is best,
      * then path match with longest URI matched,
-     * finally extension match.
+     * then extension match,
+     * finally default match.
      */
     protected CollectionMatch selectBestCollectionMatch(CollectionMatch previousMatch, CollectionMatch currentMatch) {
 
@@ -220,10 +221,14 @@ public abstract class MatchingStrategy {
             bestMatch = previousMatch;
         } else if (currentMatch.isPermitMatch()) {
             bestMatch = currentMatch;
-        } else if (previousMatch.isExactMatch()) {
+        } else if (previousMatch.isExactMatch() || previousMatch.isContextRootMatch()) {
             bestMatch = previousMatch;
-        } else if (currentMatch.isExactMatch()) {
+        } else if (currentMatch.isExactMatch() || currentMatch.isContextRootMatch()) {
             bestMatch = currentMatch;
+        } else if (previousMatch.isDefaultMatch()) {
+            bestMatch = CollectionMatch.RESPONSE_NO_MATCH.equals(currentMatch) ? previousMatch : currentMatch;
+        } else if (currentMatch.isDefaultMatch()) {
+            bestMatch = CollectionMatch.RESPONSE_NO_MATCH.equals(previousMatch) ? currentMatch : previousMatch;
         } else if (previousMatch.isPathMatch() && previousMatch.getUrlPattern().length() >= currentMatch.getUrlPattern().length()) {
             bestMatch = previousMatch;
         } else {

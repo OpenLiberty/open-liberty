@@ -84,26 +84,35 @@ public class WebResourceCollection {
      * 1. For each URL pattern determine if the resource matches it
      * 2. Construct the match object
      * 
-     * Exact match has first priority. The longest path match has second priority. The extension match has last priority.
+     * Exact match and context root match ("" matches the context root) have first priority.
+     * The longest path match has second priority. The extension match has third priority.
+     * The default match ("/") has last priority.
      * </pre>
-     * 
+     *
      * @param uriName
      * @return
      */
     public CollectionMatch performUrlMatch(String resourceName) {
         CollectionMatch match = null;
         String longestUrlPattern = null;
+        boolean defaultPatternFound = false;
         for (String urlPattern : urlPatterns) {
             if (URLMatchingUtils.isExactMatch(resourceName, urlPattern)) {
                 return new CollectionMatch(resourceName, MatchType.EXACT_MATCH);
+            } else if (URLMatchingUtils.isContextRootMatch(resourceName, urlPattern)) {
+                return new CollectionMatch(urlPattern, MatchType.CONTEXT_ROOT_MATCH);
             } else if (URLMatchingUtils.isPathNameMatch(resourceName, urlPattern)) {
                 longestUrlPattern = URLMatchingUtils.getLongestUrlPattern(longestUrlPattern, urlPattern);
             } else if (URLMatchingUtils.isExtensionMatch(resourceName, urlPattern)) {
                 match = new CollectionMatch(urlPattern, MatchType.EXTENSION_MATCH);
+            } else if (URLMatchingUtils.isDefaultMatch(urlPattern)) {
+                defaultPatternFound = true;
             }
         }
         if (longestUrlPattern != null) {
             match = new CollectionMatch(longestUrlPattern, MatchType.PATH_MATCH);
+        } else if (match == null && defaultPatternFound) {
+            match = new CollectionMatch("/", MatchType.DEFAULT_MATCH);
         }
         return match;
     }
