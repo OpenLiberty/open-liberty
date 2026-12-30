@@ -720,6 +720,18 @@ public class CoreProperties
 	 */
 	public static final String  SIP_PROXY_ALLOW_LIST = "sipProxyAllowList";
 	public static final String  SIP_PROXY_ALLOW_LIST_DEFAULT = "";
+
+	/**
+	 * When {@code true} (the default), the {@code maddr} parameter of the top Via header of an
+	 * incoming initial request must match the {@link #SIP_PROXY_ALLOW_LIST}, otherwise the
+	 * request is rejected with a 403. The stack sends responses to the Via {@code maddr} host,
+	 * so an unchecked value lets a remote party redirect responses to an arbitrary host (SSRF).
+	 * <p>
+	 * When {@code false}, the Via {@code maddr} is not checked and the container responds to
+	 * the {@code maddr} endpoint as before.
+	 */
+	public static final String  CHECK_VIA_MADDR = "checkViaMaddr";
+	public static final boolean CHECK_VIA_MADDR_DEFAULT = true;
 	
 	/**
 	 * This property sets a response code for session invalidated in underlying state
@@ -910,6 +922,7 @@ public class CoreProperties
 		properties.setBoolean(SAVE_MESSAGE_ARRIVAL_TIME_ATTRIBUTE, SAVE_MESSAGE_ARRIVAL_TIME_ATTRIBUTE_DEFAULT, CustPropSource.DEFAULT);
 		properties.setBoolean(WAS80_ROUTE_WHEN_NO_APPLICATION, WAS80_ROUTE_WHEN_NO_APPLICATION_DEFAULT, CustPropSource.DEFAULT);
 		properties.setString(SIP_PROXY_ALLOW_LIST, SIP_PROXY_ALLOW_LIST_DEFAULT, CustPropSource.DEFAULT);
+		properties.setBoolean(CHECK_VIA_MADDR, CHECK_VIA_MADDR_DEFAULT, CustPropSource.DEFAULT);
 		properties.setInt(WAS80_SESSION_INVALIDATE_RESPONSE, WAS80_SESSION_INVALIDATE_RESPONSE_DEFAULT, CustPropSource.DEFAULT);
 		properties.setBoolean(WAS80_TREAT_2XX_6XX_AS_BEST_RESPONSE, WAS80_TREAT_2XX_6XX_AS_BEST_RESPONSE_DEFAULT, CustPropSource.DEFAULT);
 		properties.setBoolean(ALLOW_SETTING_SYSTEM_CONTACT_DISPLAY_NAME, ALLOW_SETTING_SYSTEM_CONTACT_DISPLAY_NAME_DEFAULT, CustPropSource.DEFAULT);

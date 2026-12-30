@@ -21,6 +21,7 @@ import com.ibm.sip.util.log.LogMgr;
 import com.ibm.ws.sip.stack.transaction.SIPTransactionConstants;
 import com.ibm.ws.sip.stack.transaction.transport.connections.SIPConnection;
 import com.ibm.ws.sip.stack.transaction.util.SIPStackUtil;
+import com.ibm.ws.sip.stack.util.ProxyAllowList;
 
 /**
  * @author Amirk
@@ -59,10 +60,10 @@ public class Hop
 	}
 	
 	
-	public Hop( ViaHeader via  ) 
-	{                
-		if( via.hasMAddr() )
-		{				 
+	public Hop( ViaHeader via  )
+	{
+		if( via.hasMAddr() && isMaddrUsable(via) )
+		{
 			m_host = via.getMAddr();
 		}
 		else 
@@ -94,7 +95,33 @@ public class Hop
 	}
 	
 
-	public Hop( SIPConnection connection  ) 
+	/**
+	 * Decides whether the maddr of a Via header may be used as the destination
+	 * of a response.
+	 * <p>
+	 * The maddr is attacker controlled when the Via comes from an incoming
+	 * request, so it is used only if it is in the sipProxyAllowList. Otherwise
+	 * the response is routed by the received parameter or the sent-by host.
+	 * When the checkViaMaddr custom property is off, the maddr is always used.
+	 *
+	 * @param via a Via header that has a maddr
+	 * @return true if the maddr may be used as the destination
+	 */
+	private static boolean isMaddrUsable(ViaHeader via)
+	{
+		if (!ProxyAllowList.isViaMaddrChecked()) {
+			return true;
+		}
+		boolean secure = SIPTransactionConstants.TLS.equalsIgnoreCase(via.getTransport());
+		boolean allowed = ProxyAllowList.isViaMaddrAllowed(via.getMAddr(), via.getPort(), secure);
+		if (!allowed && s_logger.isTraceDebugEnabled()) {
+			s_logger.traceDebug("Hop", "isMaddrUsable",
+				"ignoring Via maddr [" + via.getMAddr() + "], not in sipProxyAllowList");
+		}
+		return allowed;
+	}
+
+	public Hop( SIPConnection connection  )
 	{                
 		m_host = connection.getRemoteHost();	
 		m_trasport = transportToUpperCase(connection.getTransport());
