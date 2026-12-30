@@ -25,6 +25,7 @@ import componenttest.custom.junit.runner.AlwaysPassesTest;
                 AutoApplySessionTest.class,
                 FormHttpAuthenticationMechanismTest.class,
                 LdapIdentityStoreDeferredSettingsTest.class,
+                LdapIdentityStoreSpecialCharsTest.class,
                 MultipleIdentityStoreBasicTest.class,
                 MultipleIdentityStoreApplCustomTest.class,
                 MultipleIdentityStoreFormTest.class,

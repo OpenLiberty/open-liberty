@@ -1,0 +1,24 @@
+<server description="JavaEESec LdapIdentityStore special characters FAT">
+
+	<featureManager>
+		<feature>appSecurity-3.0</feature>
+	</featureManager>
+
+	<keyStore id="defaultKeyStore" password="{xor}EzY9Oi0rJg==" /> <!-- pwd: Liberty, expires 1/4/2099 -->
+
+	<application type="war"
+		id="JavaEESecAnnotatedBasicAuthServlet" name="JavaEESecAnnotatedBasicAuthServlet"
+		location="JavaEESecAnnotatedBasicAuthServlet.war">
+		<application-bnd>
+			<!-- Any authenticated caller is authorized, so a 403 can only come from an identity store exception. -->
+			<security-role name="javaeesec_basic">
+				<special-subject type="ALL_AUTHENTICATED_USERS" />
+			</security-role>
+			<security-role name="javaeesec_basic_everyone">
+				<special-subject type="EVERYONE" />
+			</security-role>
+		</application-bnd>
+	</application>
+
+	<include location="../fatTestPorts.xml" />
+</server>

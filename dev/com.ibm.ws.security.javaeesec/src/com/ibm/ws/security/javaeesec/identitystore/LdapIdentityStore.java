@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017 IBM Corporation and others.
+ * Copyright (c) 2017, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -34,6 +34,7 @@ import javax.naming.directory.SearchControls;
 import javax.naming.directory.SearchResult;
 import javax.naming.ldap.InitialLdapContext;
 import javax.naming.ldap.LdapName;
+import javax.naming.ldap.Rdn;
 import javax.security.enterprise.credential.CallerOnlyCredential;
 import javax.security.enterprise.credential.Credential;
 import javax.security.enterprise.credential.UsernamePasswordCredential;
@@ -211,6 +212,16 @@ public class LdapIdentityStore implements IdentityStore {
             boolean usernameOnly = false;
             if (credential instanceof UsernamePasswordCredential) {
                 user = ((UsernamePasswordCredential) credential).getCaller();
+
+                /*
+                 * Reject a null or blank password before any directory search. Otherwise bind() would
+                 * throw an IllegalArgumentException only when the search matched exactly one entry,
+                 * which lets a caller tell matching and non-matching names apart.
+                 */
+                char[] passwordChars = ((UsernamePasswordCredential) credential).getPassword().getValue();
+                if (passwordChars == null || new String(passwordChars).trim().isEmpty()) {
+                    return CredentialValidationResult.INVALID_RESULT;
+                }
             } else {
                 usernameOnly = true;
                 user = ((CallerOnlyCredential) credential).getCaller();
@@ -310,7 +321,11 @@ public class LdapIdentityStore implements IdentityStore {
         String userDn = null;
         String searchBase = idStoreDefinition.getCallerSearchBase();
         if (searchBase == null || searchBase.isEmpty()) {
-            userDn = idStoreDefinition.getCallerNameAttribute() + "=" + callerName + "," + idStoreDefinition.getCallerBaseDn();
+            if (callerName == null) {
+                return null;
+            }
+            // Escape the caller name as an RFC 4514 attribute value so it cannot alter the DN structure.
+            userDn = idStoreDefinition.getCallerNameAttribute() + "=" + Rdn.escapeValue(callerName) + "," + idStoreDefinition.getCallerBaseDn();
         } else {
             DirContext ctx = null;
             try {
@@ -423,7 +438,8 @@ public class LdapIdentityStore implements IdentityStore {
     /**
      * Format the callerSearchFilter or groupSearchFilter. We need to check for String substitution.
      * If a substitution is needed, use the result as is. Otherwise, construct the remainder of the
-     * filter using the name attribute of the group or caller.
+     * filter using the name attribute of the group or caller. The caller value is RFC 4515 escaped
+     * before it is inserted; the configured filter and attribute are used as is.
      *
      * @param searchFilter The filter set in LdapIdentityStore
      * @param caller       The name of the caller whose groups or DN we are searching for
@@ -436,12 +452,49 @@ public class LdapIdentityStore implements IdentityStore {
         if (!(filter.startsWith("(") && filter.endsWith(")")) && !filter.isEmpty()) {
             filter = "(" + filter + ")";
         }
+        String escapedCaller = escapeLdapFilterValue(caller);
         if (filter.contains("%s")) {
-            filter = String.format(filter, caller);
+            filter = String.format(filter, escapedCaller);
         } else {
-            filter = "(&" + filter + "(" + attribute + "=" + caller + "))";
+            filter = "(&" + filter + "(" + attribute + "=" + escapedCaller + "))";
         }
         return filter;
+    }
+
+    /**
+     * Escape a value for use as an LDAP search filter assertion value as described in RFC 4515.
+     *
+     * @param value The value to escape.
+     * @return The escaped value, or null if the value is null.
+     */
+    private static String escapeLdapFilterValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\':
+                    sb.append("\\5c");
+                    break;
+                case '*':
+                    sb.append("\\2a");
+                    break;
+                case '(':
+                    sb.append("\\28");
+                    break;
+                case ')':
+                    sb.append("\\29");
+                    break;
+                case '\0':
+                    sb.append("\\00");
+                    break;
+                default:
+                    sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     /**
