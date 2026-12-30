@@ -794,27 +794,35 @@ public class Data_1_1_Servlet extends FATServlet {
      * A repository method can declare a Constraint on a supertype of an
      * entity attribute that is convertible to the attribute type. This
      * behavior works without being explicitly required by Jakarta Data.
-     * This test guards against regression.
+     * This test guards against regression. Applies scaling due to Oracle
+     * stripping trailing 0s.
      */
     @Test
     public void testConstraintOnSupertypeOfAttribute() {
-        assertEquals(List.of(BigDecimal.valueOf(3333, 4),
-                             BigDecimal.valueOf(3333, 4),
-                             BigDecimal.valueOf(3333, 4),
-                             BigDecimal.valueOf(3333, 4),
-                             BigDecimal.valueOf(3333, 4),
-                             BigDecimal.valueOf(3333, 4),
-                             BigDecimal.valueOf(3500, 4),
-                             BigDecimal.valueOf(3529, 4),
-                             BigDecimal.valueOf(3571, 4),
-                             BigDecimal.valueOf(3636, 4),
-                             BigDecimal.valueOf(3684, 4),
-                             BigDecimal.valueOf(3750, 4),
-                             BigDecimal.valueOf(3750, 4)),
-                     fractions.whereTruncated(Between.bounds(0.333, 0.377))
-                                     .stream()
-                                     .map(f -> f.decimal.truncated())
-                                     .toList());
+        List<BigDecimal> expected = List.of(BigDecimal.valueOf(3333, 4),
+                                            BigDecimal.valueOf(3333, 4),
+                                            BigDecimal.valueOf(3333, 4),
+                                            BigDecimal.valueOf(3333, 4),
+                                            BigDecimal.valueOf(3333, 4),
+                                            BigDecimal.valueOf(3333, 4),
+                                            BigDecimal.valueOf(3500, 4),
+                                            BigDecimal.valueOf(3529, 4),
+                                            BigDecimal.valueOf(3571, 4),
+                                            BigDecimal.valueOf(3636, 4),
+                                            BigDecimal.valueOf(3684, 4),
+                                            BigDecimal.valueOf(3750, 4),
+                                            BigDecimal.valueOf(3750, 4));
+
+        Stream<BigDecimal> actual = fractions.whereTruncated(Between.bounds(0.333, 0.377))
+                        .stream()
+                        .map(f -> f.decimal.truncated());
+
+        // Oracle strips trailing zeros from NUMBER values (0.3500 -> 0.35),
+        // so restore the declared column scale before comparing.
+        if (isOracle())
+            actual = actual.map(bd -> bd.setScale(4));
+
+        assertEquals(expected, actual.toList());
     }
 
     /**
@@ -1280,15 +1288,18 @@ public class Data_1_1_Servlet extends FATServlet {
 
     /**
      * The Fetching annotation requests eager loading of a value that would
-     * normally be loaded lazily.
+     * normally be loaded lazily. Applies scaling due to Oracle stripping
+     * trailing 0s.
      */
     @Test
     public void testFetching1() {
 
         Fraction f5_8 = fractions.withRoundedValues(5, 8)
                         .orElseThrow();
-        assertEquals(BigDecimal.valueOf(630, 3),
-                     f5_8.rounded.get(1));
+        BigDecimal rounded = f5_8.rounded.get(1);
+        if (isOracle()) // Oracle strips trailing zeros: 0.630 -> 0.63
+            rounded = rounded.setScale(3);
+        assertEquals(BigDecimal.valueOf(630, 3), rounded);
 
         // EclipseLink eagerly loads the collection regardless, so we can only
         // test for an exception on Hibernate
