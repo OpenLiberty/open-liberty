@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2022 IBM Corporation and others.
+ * Copyright (c) 2013, 2022, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -13,6 +13,8 @@
 package io.openliberty.security.oidcclientcore.authentication;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import javax.servlet.http.HttpServletRequest;
 
@@ -168,6 +170,34 @@ public class AuthorizationRequestUtilsTest extends CommonTestClass {
         }
     }
 
+    @Test
+    public void test_getBaseURL_serverNameWithBraces_bracesEncoded() {
+        try {
+            createBaseUrlExpectationsForServerName("${7*7}baseURL");
+
+            String baseUrl = requestUtils.getBaseURL(request);
+
+            assertTrue("The braces in the server name should be encoded: " + baseUrl, baseUrl.contains("$%7B7*7%7DbaseURL"));
+            assertFalse("The base url should not contain an opening brace: " + baseUrl, baseUrl.contains("{"));
+            assertFalse("The base url should not contain a closing brace: " + baseUrl, baseUrl.contains("}"));
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(testName.getMethodName(), t);
+        }
+    }
+
+    @Test
+    public void test_getBaseURL_ipv6ServerNameUnchanged() {
+        try {
+            createBaseUrlExpectationsForServerName("[::1]");
+
+            String baseUrl = requestUtils.getBaseURL(request);
+
+            assertEquals("The base url should not be changed for an IPv6 server name.", "https://[::1]:8020/test", baseUrl);
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(testName.getMethodName(), t);
+        }
+    }
+
     private void createReqUrlExpectations(final String queryString) {
         mockery.checking(new Expectations() {
             {
@@ -184,6 +214,14 @@ public class AuthorizationRequestUtilsTest extends CommonTestClass {
     }
 
     private void createBaseUrlExpectations(Integer redirectPort) {
+        createBaseUrlExpectations(redirectPort, "localhost");
+    }
+
+    private void createBaseUrlExpectationsForServerName(String serverName) {
+        createBaseUrlExpectations(null, serverName);
+    }
+
+    private void createBaseUrlExpectations(Integer redirectPort, String serverName) {
         mockery.checking(new Expectations() {
             {
                 one(webUtils).getRedirectPortFromRequest(request);
@@ -193,7 +231,7 @@ public class AuthorizationRequestUtilsTest extends CommonTestClass {
                 one(request).getServerPort();
                 will(returnValue(8020));
                 one(request).getServerName();
-                will(returnValue("localhost"));
+                will(returnValue(serverName));
                 one(request).getContextPath();
                 will(returnValue("/test"));
             }

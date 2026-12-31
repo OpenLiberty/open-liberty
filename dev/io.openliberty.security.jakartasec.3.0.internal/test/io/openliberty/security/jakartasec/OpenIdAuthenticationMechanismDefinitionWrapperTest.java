@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022, 2023 IBM Corporation and others.
+ * Copyright (c) 2022, 2023, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -89,6 +89,7 @@ public class OpenIdAuthenticationMechanismDefinitionWrapperTest {
     private static final String PROVIDER_METADATA = "providerMetadata";
 
     private static final String constructedBaseURL = "https:/localhost:9443/myServlet/";
+    private static final String BASE_URL_WITH_BRACES = "https://${7*7}baseURL:9443/myServlet";
     private Map<String, Object> overrides;
 
     SharedOutputManager outputMgr = SharedOutputManager.getInstance().trace("*=all");
@@ -373,6 +374,67 @@ public class OpenIdAuthenticationMechanismDefinitionWrapperTest {
         OpenIdAuthenticationMechanismDefinitionWrapper wrapper = new OpenIdAuthenticationMechanismDefinitionWrapper(oidcMechanismDefinition, constructedBaseURL);
 
         assertEquals(REDIRECT_URI, "#{'blah'.concat('blah')" + "/Callback", wrapper.getRedirectURI());
+    }
+
+    /**
+     * Test that braces in the baseURL are treated as literal text by the second
+     * evaluation of the redirectURI when using the default redirectURI. The braces must be encoded.
+     */
+    @Test
+    public void testGetRedirectURI_baseURLWithBraces_default() {
+        overrides.put(REDIRECT_URI, JakartaSec30Constants.BASE_URL_DEFAULT);
+
+        OpenIdAuthenticationMechanismDefinition oidcMechanismDefinition = getInstanceofAnnotation(overrides);
+        OpenIdAuthenticationMechanismDefinitionWrapper wrapper = new OpenIdAuthenticationMechanismDefinitionWrapper(oidcMechanismDefinition, BASE_URL_WITH_BRACES);
+
+        String redirectURI = wrapper.getRedirectURI();
+        assertFalse("The braces in the baseURL must be treated as literal text: " + redirectURI, redirectURI.contains("49baseURL"));
+        assertTrue("The braces in the baseURL must be encoded: " + redirectURI, redirectURI.contains("$%7B7*7%7DbaseURL"));
+    }
+
+    /**
+     * Test that braces in the baseURL are treated as literal text by the second evaluation of the redirectURI
+     * when the redirectURI is a deferred expression that references the baseURL variable.
+     */
+    @Test
+    public void testGetRedirectURI_baseURLWithBraces_plus() {
+        overrides.put(REDIRECT_URI, "#{" + JakartaSec30Constants.BASE_URL_VARIABLE + " += 'x'}");
+
+        OpenIdAuthenticationMechanismDefinition oidcMechanismDefinition = getInstanceofAnnotation(overrides);
+        OpenIdAuthenticationMechanismDefinitionWrapper wrapper = new OpenIdAuthenticationMechanismDefinitionWrapper(oidcMechanismDefinition, BASE_URL_WITH_BRACES);
+
+        String redirectURI = wrapper.getRedirectURI();
+        assertFalse("The braces in the baseURL must be treated as literal text: " + redirectURI, redirectURI.contains("49baseURL"));
+        assertTrue("The braces in the baseURL must be encoded: " + redirectURI, redirectURI.contains("$%7B7*7%7DbaseURL"));
+    }
+
+    /**
+     * Test that braces in the baseURL are treated as literal text by the second evaluation of the redirectURI
+     * when the redirectURI is an immediate expression that references the baseURL variable.
+     */
+    @Test
+    public void testGetRedirectURI_baseURLWithBraces_immediate() {
+        overrides.put(REDIRECT_URI, "${" + JakartaSec30Constants.BASE_URL_VARIABLE + " += 'x'}");
+
+        OpenIdAuthenticationMechanismDefinition oidcMechanismDefinition = getInstanceofAnnotation(overrides);
+        OpenIdAuthenticationMechanismDefinitionWrapper wrapper = new OpenIdAuthenticationMechanismDefinitionWrapper(oidcMechanismDefinition, BASE_URL_WITH_BRACES);
+
+        String redirectURI = wrapper.getRedirectURI();
+        assertFalse("The braces in the baseURL must be treated as literal text: " + redirectURI, redirectURI.contains("49baseURL"));
+        assertTrue("The braces in the baseURL must be encoded: " + redirectURI, redirectURI.contains("$%7B7*7%7DbaseURL"));
+    }
+
+    /**
+     * Test that a null baseURL does not cause the constructor to fail when the redirectURI does not reference the baseURL.
+     */
+    @Test
+    public void testConstructor_nullBaseURL() {
+        overrides.put(REDIRECT_URI, "localhost");
+
+        OpenIdAuthenticationMechanismDefinition oidcMechanismDefinition = getInstanceofAnnotation(overrides);
+        OpenIdAuthenticationMechanismDefinitionWrapper wrapper = new OpenIdAuthenticationMechanismDefinitionWrapper(oidcMechanismDefinition, null);
+
+        assertEquals("localhost", wrapper.getRedirectURI());
     }
 
     @Test

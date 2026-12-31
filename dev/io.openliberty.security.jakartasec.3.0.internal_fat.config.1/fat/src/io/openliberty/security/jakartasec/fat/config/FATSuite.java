@@ -18,6 +18,7 @@ import componenttest.custom.junit.runner.AlwaysPassesTest;
 import componenttest.rules.repeater.EmptyAction;
 import componenttest.rules.repeater.FeatureReplacementAction;
 import componenttest.rules.repeater.RepeatTests;
+import io.openliberty.security.jakartasec.fat.config.tests.ConfigurationBaseURLHostTests;
 import io.openliberty.security.jakartasec.fat.config.tests.ConfigurationDisplayTests;
 import io.openliberty.security.jakartasec.fat.config.tests.ConfigurationExtraParametersTests;
 import io.openliberty.security.jakartasec.fat.config.tests.ConfigurationPromptTests;
@@ -35,7 +36,8 @@ import io.openliberty.security.jakartasec.fat.config.tests.ConfigurationUseNonce
                 ConfigurationUseNonceTests.class,
                 ConfigurationExtraParametersTests.class,
                 ConfigurationPromptTests.class,
-                ConfigurationDisplayTests.class
+                ConfigurationDisplayTests.class,
+                ConfigurationBaseURLHostTests.class
 // LogoutDefinition tests are handled in a separate FAT project as the test use sleeps to wait for tokens to expire and that causes the tests to take quite some time to run
 
 })
