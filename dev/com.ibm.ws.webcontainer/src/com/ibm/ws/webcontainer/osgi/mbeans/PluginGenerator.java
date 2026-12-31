@@ -274,11 +274,13 @@ public class PluginGenerator {
                 }
 
                 /*
-                 * DT509529: the useTLS13, pqcEnable and fipsPreferred attributes override the same
-                 * properties from extra config properties. Attributes that are not set are not written.
+                 * DT509529: the useTLS13, pqcEnable, fipsEnable and fipsPreferred attributes override the same
+                 * properties from extra config properties. Attributes that are not set are not written, except
+                 * FIPSEnable, which keeps its hard-coded default or the value from extra config properties.
                  */
                 pcd.overrideExtraConfigProperty("UseTLS13", pcd.UseTLS13);
                 pcd.overrideExtraConfigProperty("PQCEnable", pcd.PQCEnable);
+                pcd.overrideExtraConfigProperty("FIPSEnable", pcd.FIPSEnable);
                 pcd.overrideExtraConfigProperty("FIPSPreferred", pcd.FIPSPreferred);
                 warnOnIneffectivePQCSettings(pcd);
 
@@ -1819,6 +1821,7 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
         /* DT509529: null when not set, so the attribute is not written and the plug-in default applies */
         protected Boolean UseTLS13 = null;
         protected Boolean PQCEnable = null;
+        protected Boolean FIPSEnable = null;
         protected Boolean FIPSPreferred = null;
 
         protected PluginConfigData() {
@@ -1888,6 +1891,7 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
              */
             UseTLS13 = (Boolean) config.get("useTLS13");
             PQCEnable = (Boolean) config.get("pqcEnable");
+            FIPSEnable = (Boolean) config.get("fipsEnable");
             FIPSPreferred = (Boolean) config.get("fipsPreferred");
 
             // populate extra properties map with default values but allow override from user config
@@ -2014,6 +2018,7 @@ protected class XMLRootHandler extends DefaultHandler implements LexicalHandler 
                 Tr.debug(trace, "   TrustedProxyGroup       : " + traceList(TrustedProxyGroup));
                 Tr.debug(trace, "   UseTLS13                : " + UseTLS13);
                 Tr.debug(trace, "   PQCEnable               : " + PQCEnable);
+                Tr.debug(trace, "   FIPSEnable              : " + FIPSEnable);
                 Tr.debug(trace, "   FIPSPreferred           : " + FIPSPreferred);
                 if (!extraConfigProperties.isEmpty())
                     Tr.debug(trace, "   AdditionalConfigProps   : " + extraConfigProperties.toString());

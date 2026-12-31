@@ -38,7 +38,7 @@ import componenttest.topology.impl.LibertyServer;
 import componenttest.topology.impl.LibertyServerFactory;
 
 /**
- * DT509529: Tests the useTLS13, pqcEnable and fipsPreferred attributes of the pluginConfiguration element.
+ * DT509529: Tests the useTLS13, pqcEnable, fipsEnable and fipsPreferred attributes of the pluginConfiguration element.
  *
  * Each test switches to its own server configuration from publish/files/pqc, generates plugin-cfg.xml
  * with the pluginUtility command, and checks the Config element and the messages log.
@@ -143,6 +143,26 @@ public class PluginUtilityPQCTest {
         assertEquals("true", config.getAttribute("PQCEnable"));
         assertFalse("FIPSPreferred should not be written when not set", config.hasAttribute("FIPSPreferred"));
         assertFalse("SRVE9106W should be logged", findInLogUsingMark(FIPS_WARNING).isEmpty());
+
+        Log.exiting(c, methodName);
+    }
+
+    /*
+     * Test that the fipsEnable attribute overrides FIPSEnable from extraConfigProperties, and that
+     * no SRVE9106W is logged when fipsPreferred is true
+     */
+    @Mode(TestMode.FULL)
+    @Test
+    public void testFIPSEnableAttribute() throws Exception {
+        final String methodName = "testFIPSEnableAttribute";
+        Log.entering(c, methodName);
+
+        Element config = generateWithConfiguration("pqc/server-pqc-fips-attribute.xml", methodName);
+
+        assertEquals("true", config.getAttribute("FIPSEnable"));
+        assertEquals("true", config.getAttribute("PQCEnable"));
+        assertEquals("true", config.getAttribute("FIPSPreferred"));
+        assertTrue("SRVE9106W should not be logged", findInLogUsingMark(FIPS_WARNING).isEmpty());
 
         Log.exiting(c, methodName);
     }

@@ -87,6 +87,9 @@
                 id="useTLS13" required="false" type="Boolean" />
         <AD name="%plugin.pqcEnable.name" description="%plugin.pqcEnable.desc"
                 id="pqcEnable" required="false" type="Boolean" />
+        <!-- DT509529: no default, so FIPSEnable from extraConfigProperties still applies when this attribute is not set -->
+        <AD name="%plugin.fipsEnable.name" description="%plugin.fipsEnable.desc"
+                id="fipsEnable" required="false" type="Boolean" />
         <AD name="%plugin.fipsPreferred.name" description="%plugin.fipsPreferred.desc"
                 id="fipsPreferred" required="false" type="Boolean" />
     </OCD>

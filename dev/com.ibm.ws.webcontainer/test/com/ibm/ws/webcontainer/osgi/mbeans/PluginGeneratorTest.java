@@ -1772,4 +1772,81 @@ public class PluginGeneratorTest {
         assertEquals("true", docEle.getAttribute("FIPSEnable"));
         assertFalse("SRVE9106W should not be logged", outputMgr.checkForMessages("SRVE9106W"));
     }
+
+    /*
+     * DT509529: Test that FIPSEnable keeps its hard-coded default of false when neither the fipsEnable
+     * attribute nor the FIPSEnable extra config property is set
+     */
+    @Test
+    public void testFIPSEnableNotSet() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        Element docEle = generateConfigElement(settings, "fips-not-set");
+
+        assertEquals("FIPSEnable should be written once", 1, countAttributesIgnoreCase(docEle, "FIPSEnable"));
+        assertEquals("false", docEle.getAttribute("FIPSEnable"));
+    }
+
+    /*
+     * DT509529: Test that FIPSEnable set through extra config properties is still written when the
+     * fipsEnable attribute is not set, so existing FIPS configurations do not change
+     */
+    @Test
+    public void testExtraConfigPropertiesFIPSEnableKept() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.FIPSEnable", "true");
+        Element docEle = generateConfigElement(settings, "fips-extra-kept");
+
+        assertEquals("FIPSEnable should be written once", 1, countAttributesIgnoreCase(docEle, "FIPSEnable"));
+        assertEquals("true", docEle.getAttribute("FIPSEnable"));
+        assertFalse("FIPSPreferred should not be written when not set", docEle.hasAttribute("FIPSPreferred"));
+    }
+
+    /*
+     * DT509529: Test that the fipsEnable attribute set to true is written to the Config element,
+     * and that FIPSPreferred is not written when it is not set, so the plug-in uses full FIPS mode
+     */
+    @Test
+    public void testFIPSEnableAttributeSetTrue() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("fipsEnable", Boolean.TRUE);
+        Element docEle = generateConfigElement(settings, "fips-attribute-true");
+
+        assertEquals("FIPSEnable should be written once", 1, countAttributesIgnoreCase(docEle, "FIPSEnable"));
+        assertEquals("true", docEle.getAttribute("FIPSEnable"));
+        assertFalse("FIPSPreferred should not be written when not set", docEle.hasAttribute("FIPSPreferred"));
+        assertFalse("SRVE9106W should not be logged when PQCEnable is not set", outputMgr.checkForMessages("SRVE9106W"));
+    }
+
+    /*
+     * DT509529: Test that the fipsEnable attribute overrides FIPSEnable from extra config properties,
+     * including a property name in another letter case
+     */
+    @Test
+    public void testFIPSEnableAttributeOverridesExtraConfigProperties() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("extraConfigProperties.0.config.referenceType", "true");
+        settings.put("extraConfigProperties.0.fipsenable", "true");
+        settings.put("fipsEnable", Boolean.FALSE);
+        Element docEle = generateConfigElement(settings, "fips-override-extra");
+
+        assertEquals("FIPSEnable should be written once", 1, countAttributesIgnoreCase(docEle, "FIPSEnable"));
+        assertEquals("false", docEle.getAttribute("FIPSEnable"));
+    }
+
+    /*
+     * DT509529: Test the FIPS warning when FIPS mode is turned on with the fipsEnable attribute
+     * Verifies that SRVE9106W is logged when fipsEnable and pqcEnable are true and fipsPreferred is not set
+     */
+    @Test
+    public void testWarningFIPSEnableAttributeWithoutFIPSPreferred() throws Exception {
+        Map<String, Object> settings = new HashMap<String, Object>();
+        settings.put("fipsEnable", Boolean.TRUE);
+        settings.put("pqcEnable", Boolean.TRUE);
+        Element docEle = generateConfigElement(settings, "fips-attribute-warning");
+
+        assertEquals("true", docEle.getAttribute("FIPSEnable"));
+        assertEquals("true", docEle.getAttribute("PQCEnable"));
+        assertTrue("SRVE9106W should be logged", outputMgr.checkForMessages("SRVE9106W"));
+    }
 }
