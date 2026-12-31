@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022, 2023 IBM Corporation and others.
+ * Copyright (c) 2022, 2023, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -113,7 +113,7 @@ public class OpenIdAuthenticationMechanismDefinitionWrapper implements OidcClien
         }
         this.oidcMechanismDefinition = oidcMechanismDefinition;
         this.elHelper = new ELHelper();
-        this.constructedBaseURL = baseURL;
+        this.constructedBaseURL = encodeBraces(baseURL);
 
         /*
          * Evaluate the configuration. The values will be non-null if the setting is NOT
@@ -176,6 +176,23 @@ public class OpenIdAuthenticationMechanismDefinitionWrapper implements OidcClien
             result = EMPTY_DEFAULT; /* Default value from spec. */
         }
         return (result == null) ? null : new ProtectedString(result.toCharArray());
+    }
+
+    /**
+     * The base URL is built from the request (scheme, host, port and context path). It is bound to the
+     * EL baseURL variable and the evaluated redirectURI can be evaluated again when it still contains
+     * baseURL, so braces in the request host or scheme are percent encoded to make sure the base URL
+     * is always handled as literal text. Braces are not valid in a host name, so valid base URLs are
+     * unaffected.
+     *
+     * @param baseURL The baseURL constructed from the incoming HTTP request. May be null.
+     * @return The baseURL with "{" and "}" percent-encoded, or null if the baseURL is null.
+     */
+    private static String encodeBraces(String baseURL) {
+        if (baseURL == null) {
+            return null;
+        }
+        return baseURL.replace("{", "%7B").replace("}", "%7D");
     }
 
     /**

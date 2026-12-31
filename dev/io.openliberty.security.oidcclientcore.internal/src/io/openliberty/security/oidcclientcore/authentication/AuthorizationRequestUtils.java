@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2022, 2024 IBM Corporation and others.
+ * Copyright (c) 2022, 2024, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -70,7 +70,19 @@ public class AuthorizationRequestUtils {
         int serverPort = request.getServerPort();
 
         StringBuffer baseURL = rewritePortInBaseURL(request, shouldRewritePort(realPort, serverPort) ? realPort : serverPort);
-        return baseURL.toString();
+        return encodeBraces(baseURL.toString());
+    }
+
+    /**
+     * Percent encode braces so the base URL is always handled as literal text when it is later used
+     * as the value of an EL variable. Braces are not valid in a host name, so valid base URLs are
+     * unaffected.
+     *
+     * @param url The URL to encode.
+     * @return The URL with "{" and "}" percent-encoded.
+     */
+    private static String encodeBraces(String url) {
+        return url.replace("{", "%7B").replace("}", "%7D");
     }
 
     Integer getRealPort(HttpServletRequest request) {
