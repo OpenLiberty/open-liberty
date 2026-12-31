@@ -1,0 +1,89 @@
+<!--
+    Copyright (c) 2026 IBM Corporation and others.
+    All rights reserved. This program and the accompanying materials
+    are made available under the terms of the Eclipse Public License 2.0
+    which accompanies this distribution, and is available at
+    http://www.eclipse.org/legal/epl-2.0/
+    
+    SPDX-License-Identifier: EPL-2.0
+ -->
+<server description="Server for testing security-constraint merging and role handling">
+
+    <include location="../fatTestCommon.xml"/>
+
+    <featureManager>
+        <feature>servlet-4.0</feature>
+        <feature>appSecurity-2.0</feature>
+    </featureManager>
+
+    <httpEndpoint id="defaultHttpEndpoint"
+        host="*"
+        httpPort="${bvt.prop.HTTP_default}"
+        httpsPort="${bvt.prop.HTTP_default.secure}">
+        <tcpOptions id="defaultTCPOptions" portOpenRetries="60"/>
+    </httpEndpoint>
+
+    <keyStore id="defaultKeyStore" password="{xor}EzY9Oi0rJg==" /> <!-- pwd: Liberty, expires1/4/2099 -->
+
+    <basicRegistry id="basic1" realm="TestRealm">
+        <user name="user1" password="user1Login" />
+        <user name="adminUser" password="adminUserLogin" />
+        <user name="guestUser" password="guestUserLogin" />
+        <group name="staffGroup">
+            <member name="user1" />
+        </group>
+        <group name="adminGroup">
+            <member name="adminUser" />
+        </group>
+        <group name="guestGroup">
+            <member name="guestUser" />
+        </group>
+    </basicRegistry>
+
+    <!-- No security-role is declared by this application, so it has no role bindings. -->
+    <application type="war" id="AllRolesNoSecurityRole" name="AllRolesNoSecurityRole"
+        location="AllRolesNoSecurityRole.war" />
+
+    <application type="war" id="AllRolesWithSecurityRole" name="AllRolesWithSecurityRole"
+        location="AllRolesWithSecurityRole.war">
+        <application-bnd>
+            <security-role name="staff">
+                <user name="user1" />
+                <group name="staffGroup" />
+            </security-role>
+            <security-role name="admin">
+                <user name="adminUser" />
+                <group name="adminGroup" />
+            </security-role>
+        </application-bnd>
+    </application>
+
+    <application type="war" id="SecConstraintCollisionSame" name="SecConstraintCollisionSame"
+        location="SecConstraintCollisionSame.war">
+        <application-bnd>
+            <security-role name="staff">
+                <user name="user1" />
+                <group name="staffGroup" />
+            </security-role>
+            <security-role name="admin">
+                <user name="adminUser" />
+                <group name="adminGroup" />
+            </security-role>
+        </application-bnd>
+    </application>
+
+    <application type="war" id="SecConstraintCollisionCopy" name="SecConstraintCollisionCopy"
+        location="SecConstraintCollisionCopy.war">
+        <application-bnd>
+            <security-role name="staff">
+                <user name="user1" />
+                <group name="staffGroup" />
+            </security-role>
+            <security-role name="admin">
+                <user name="adminUser" />
+                <group name="adminGroup" />
+            </security-role>
+        </application-bnd>
+    </application>
+
+</server>

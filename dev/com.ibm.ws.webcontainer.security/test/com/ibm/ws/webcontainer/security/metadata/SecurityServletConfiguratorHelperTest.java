@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2012 IBM Corporation and others.
+ * Copyright (c) 2012, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -42,7 +42,6 @@ import com.ibm.ws.container.service.annotations.FragmentAnnotations;
 import com.ibm.ws.container.service.annotations.WebAnnotations;
 import com.ibm.ws.container.service.config.ServletConfigurator;
 import com.ibm.ws.container.service.config.ServletConfigurator.ConfigItem;
-import com.ibm.ws.container.service.config.ServletConfigurator.ConfigSource;
 import com.ibm.ws.container.service.config.WebFragmentInfo;
 import com.ibm.ws.javaee.dd.common.EnvEntry;
 import com.ibm.ws.javaee.dd.common.RunAs;
@@ -309,10 +308,11 @@ public class SecurityServletConfiguratorHelperTest {
     }
 
     /**
-     * Test method for {@link com.ibm.ws.webcontainer.security.metadata.SecurityServletConfiguratorHelper#configureFromWebFragment(com.ibm.ws.javaee.dd.web.WebFragment)}.
+     * A web-fragment security-constraint that uses the same web-resource-name as one in the web.xml must not be ignored or
+     * validated against it. Both constraints are kept (additive) with their own roles and SSL requirement.
      */
     @Test
-    public void testConfigureFromWebAppAndWebFragment_ignoreWebFragmentRole() {
+    public void testConfigureFromWebAppAndWebFragment_sameWebResourceNameIsAdditive() {
         WebApp webApp = createWebAppMockNoLoginConfig();
         WebFragment webFragment = createWebFragmentMockWithConflict();
         WebFragmentInfo webFragmentItem = createWebFragmentItemMock(webFragment);
@@ -323,13 +323,6 @@ public class SecurityServletConfiguratorHelperTest {
 
         mockery.checking(new Expectations() {
             {
-                //validate constraint in web fragment is ignored
-                one(configurator).validateDuplicateConfiguration(SecurityServletConfiguratorHelper.SECURITY_CONSTRAINT_KEY,
-                                                                 SecurityServletConfiguratorHelper.AUTH_CONSTRAINT_KEY, WEBFRAGMENT_ROLES, rolesConfigItemFromWebApp);
-                one(configurator).validateDuplicateConfiguration(SecurityServletConfiguratorHelper.SECURITY_CONSTRAINT_KEY,
-                                                                 SecurityServletConfiguratorHelper.USER_DATA_CONSTRAINT_KEY, String.valueOf(2),
-                                                                 transportGuaranteeConfigItemFromWebApp);
-
                 //for web-fragment.xml processing
                 one(configurator).getConfigItemMap(SecurityServletConfiguratorHelper.RUN_AS_KEY);
                 will(returnValue(runAsConfigMapAfterWebAppProcessing));
@@ -337,15 +330,6 @@ public class SecurityServletConfiguratorHelperTest {
                 one(configurator).validateDuplicateKeyValueConfiguration(SecurityServletConfiguratorHelper.SERVLET_KEY, SecurityServletConfiguratorHelper.SERVLET_NAME_KEY,
                                                                          SERVLET_NAME, SecurityServletConfiguratorHelper.RUN_AS_KEY,
                                                                          WEBFRAGMENT_RUNAS_ROLE, configItem);
-
-                exactly(2).of(configurator).getConfigSource();
-                will(returnValue(ConfigSource.WEB_FRAGMENT));
-
-                one(rolesConfigItemFromWebApp).getSource();
-                will(returnValue(ConfigSource.WEB_XML));
-
-                one(transportGuaranteeConfigItemFromWebApp).getSource();
-                will(returnValue(ConfigSource.WEB_XML));
             }
         });
 
@@ -353,12 +337,145 @@ public class SecurityServletConfiguratorHelperTest {
         configHelper.configureFromWebFragment(webFragmentItem);
 
         List<SecurityConstraint> securityConstraints = configHelper.getSecurityConstraintCollection().getSecurityConstraints();
-        List<String> actualRoles = securityConstraints.get(1).getRoles();
-        boolean actualSSLRequired = securityConstraints.get(1).isSSLRequired();
-        assertEquals("The roles of the web-fragment auth-constraint should be ignored, so getRoles() should return an empty list: " + EMPTY_LIST, EMPTY_LIST,
-                     actualRoles);
-        assertEquals("The transport guarantee of the web-fragment user-data-constraint should be ignored, so isSSLRequired should return false: " + false, false,
-                     actualSSLRequired);
+        assertEquals("Both the web.xml and the web-fragment.xml security constraints should be preserved", 2, securityConstraints.size());
+        assertEquals("The roles of the web.xml auth-constraint should be preserved: " + WEBAPP_ROLES, WEBAPP_ROLES, securityConstraints.get(0).getRoles());
+        assertEquals("The roles of the web-fragment auth-constraint should not be ignored: " + WEBFRAGMENT_ROLES, WEBFRAGMENT_ROLES, securityConstraints.get(1).getRoles());
+        assertTrue("The transport guarantee of the web.xml user-data-constraint should be preserved", securityConstraints.get(0).isSSLRequired());
+        assertTrue("The transport guarantee of the web-fragment user-data-constraint should not be ignored", securityConstraints.get(1).isSSLRequired());
+    }
+
+    /**
+     * Same web-resource-name in web.xml (no SSL, role A) and web-fragment.xml (SSL required, role B): each constraint keeps its own settings.
+     */
+    @Test
+    public void testConfigureFromWebAppAndWebFragment_sameWebResourceNameKeepsEachConstraintSettings() {
+        final String sharedResourceName = "SharedWebResourceName";
+        WebApp webApp = createWebAppMockWithConstraints(
+                                                        Collections.singletonList(createArchiveSecurityConstraint("WebAppSharedName", sharedResourceName,
+                                                                                                                  Collections.singletonList(WEBAPP_ROLE),
+                                                                                                                  UserDataConstraint.TRANSPORT_GUARANTEE_NONE)),
+                                                        createSecurityRolesForWebAppMock());
+        WebFragment webFragment = createCommonExpectationsForWebFragmentMock(
+                                                                             Collections.singletonList(createArchiveSecurityConstraint("WebFragmentSharedName", sharedResourceName,
+                                                                                                                                       Collections.singletonList(WEBFRAGMENT_ROLE),
+                                                                                                                                       UserDataConstraint.TRANSPORT_GUARANTEE_CONFIDENTIAL)));
+        WebFragmentInfo webFragmentItem = createWebFragmentItemMock(webFragment);
+        expectWebFragmentRunAsProcessing();
+
+        configHelper.configureFromWebApp(webApp);
+        configHelper.configureFromWebFragment(webFragmentItem);
+
+        List<SecurityConstraint> securityConstraints = configHelper.getSecurityConstraintCollection().getSecurityConstraints();
+        assertEquals("Both security constraints should be preserved", 2, securityConstraints.size());
+        assertEquals(WEBAPP_ROLES, securityConstraints.get(0).getRoles());
+        assertFalse("The web.xml constraint should not require SSL", securityConstraints.get(0).isSSLRequired());
+        assertEquals(WEBFRAGMENT_ROLES, securityConstraints.get(1).getRoles());
+        assertTrue("The web-fragment.xml constraint should require SSL", securityConstraints.get(1).isSSLRequired());
+        assertFalse(securityConstraints.get(0).isAccessPrecluded());
+        assertFalse(securityConstraints.get(1).isAccessPrecluded());
+    }
+
+    /**
+     * An auth-constraint with the "*" role and no security-role declared anywhere precludes access.
+     */
+    @Test
+    public void testAllRolesMarker_noSecurityRolesDefined_accessPrecluded() {
+        WebApp webApp = createWebAppMockWithConstraints(
+                                                        Collections.singletonList(createArchiveSecurityConstraint("AllRolesNoRoles", "AllRolesNoRolesResource",
+                                                                                                                  Collections.singletonList("*"),
+                                                                                                                  UserDataConstraint.TRANSPORT_GUARANTEE_NONE)),
+                                                        new ArrayList<SecurityRole>());
+
+        configHelper.configureFromWebApp(webApp);
+
+        SecurityConstraintCollection securityConstraintCollection = configHelper.getSecurityConstraintCollection();
+        SecurityConstraint securityConstraint = securityConstraintCollection.getSecurityConstraints().get(0);
+        assertTrue("Access should be precluded when '*' is used and no roles are defined", securityConstraint.isAccessPrecluded());
+        assertTrue("There should be no roles when no security-role is defined", securityConstraint.getRoles().isEmpty());
+        assertTrue("The match response should preclude access", securityConstraintCollection.getMatchResponse(ONE_EXACT_URL, "GET").isAccessPrecluded());
+    }
+
+    /**
+     * An auth-constraint with the "*" role resolves to the security-role declared in the web.xml.
+     */
+    @Test
+    public void testAllRolesMarker_securityRoleInWebXml_accessNotPrecluded() {
+        WebApp webApp = createWebAppMockWithConstraints(
+                                                        Collections.singletonList(createArchiveSecurityConstraint("AllRolesWebXmlRole", "AllRolesWebXmlRoleResource",
+                                                                                                                  Collections.singletonList("*"),
+                                                                                                                  UserDataConstraint.TRANSPORT_GUARANTEE_NONE)),
+                                                        createSecurityRolesForWebAppMock());
+
+        configHelper.configureFromWebApp(webApp);
+
+        SecurityConstraintCollection securityConstraintCollection = configHelper.getSecurityConstraintCollection();
+        SecurityConstraint securityConstraint = securityConstraintCollection.getSecurityConstraints().get(0);
+        assertFalse("Access should not be precluded when a security-role is defined in web.xml", securityConstraint.isAccessPrecluded());
+        assertEquals("The roles should contain the role declared in web.xml", WEBAPP_ROLES, securityConstraint.getRoles());
+        MatchResponse matchResponse = securityConstraintCollection.getMatchResponse(ONE_EXACT_URL, "GET");
+        assertFalse("The match response should not preclude access", matchResponse.isAccessPrecluded());
+        assertEquals("The match response should contain the role declared in web.xml", WEBAPP_ROLES, matchResponse.getRoles());
+    }
+
+    /**
+     * An auth-constraint with the "*" role in the web.xml picks up a security-role that is only declared in a web-fragment.xml.
+     */
+    @Test
+    public void testAllRolesMarker_securityRoleInWebFragment_accessNotPrecluded() {
+        WebApp webApp = createWebAppMockWithConstraints(
+                                                        Collections.singletonList(createArchiveSecurityConstraint("AllRolesFragmentRole", "AllRolesFragmentRoleResource",
+                                                                                                                  Collections.singletonList("*"),
+                                                                                                                  UserDataConstraint.TRANSPORT_GUARANTEE_NONE)),
+                                                        new ArrayList<SecurityRole>());
+        WebFragment webFragment = createCommonExpectationsForWebFragmentMock(new ArrayList<com.ibm.ws.javaee.dd.web.common.SecurityConstraint>());
+        WebFragmentInfo webFragmentItem = createWebFragmentItemMock(webFragment);
+        expectWebFragmentRunAsProcessing();
+
+        configHelper.configureFromWebApp(webApp);
+        SecurityConstraint securityConstraint = configHelper.getSecurityConstraintCollection().getSecurityConstraints().get(0);
+        assertTrue("Access should be precluded until a security-role is found", securityConstraint.isAccessPrecluded());
+
+        configHelper.configureFromWebFragment(webFragmentItem);
+
+        assertFalse("Access should not be precluded when a security-role is defined in web-fragment.xml", securityConstraint.isAccessPrecluded());
+        assertEquals("The roles should contain the role declared in web-fragment.xml", WEBFRAGMENT_ROLES, securityConstraint.getRoles());
+    }
+
+    /**
+     * An auth-constraint with the "*" role in the web.xml picks up a role that is only declared with @DeclareRoles.
+     */
+    @Test
+    public void testAllRolesMarker_declareRolesAnnotation_accessNotPrecluded() throws UnableToAdaptException {
+        WebApp webApp = createWebAppMockWithConstraints(
+                                                        Collections.singletonList(createArchiveSecurityConstraint("AllRolesAnnotationRole", "AllRolesAnnotationRoleResource",
+                                                                                                                  Collections.singletonList("*"),
+                                                                                                                  UserDataConstraint.TRANSPORT_GUARANTEE_NONE)),
+                                                        new ArrayList<SecurityRole>());
+        WebFragmentInfo webFragmentItem = mockery.mock(WebFragmentInfo.class);
+        final WebAnnotations webAnnotations = createWebAnnotationMock(webFragmentItem);
+        final com.ibm.wsspi.anno.targets.AnnotationTargets_Targets targets = mockery.mock(com.ibm.wsspi.anno.targets.AnnotationTargets_Targets.class);
+
+        mockery.checking(new Expectations() {
+            {
+                one(configurator).getWebAnnotations();
+                will(returnValue(webAnnotations));
+                one(webAnnotations).getAnnotationTargets();
+                will(returnValue(targets));
+                allowing(targets).getAnnotatedClasses(ROLES_ALLOWED);
+                will(returnValue(Collections.emptySet()));
+                allowing(targets).getClassesWithMethodAnnotation(ROLES_ALLOWED);
+                will(returnValue(Collections.emptySet()));
+            }
+        });
+
+        configHelper.configureFromWebApp(webApp);
+        SecurityConstraint securityConstraint = configHelper.getSecurityConstraintCollection().getSecurityConstraints().get(0);
+        assertTrue("Access should be precluded until a role is declared", securityConstraint.isAccessPrecluded());
+
+        configHelper.configureFromAnnotations(webFragmentItem);
+
+        assertFalse("Access should not be precluded when a role is declared with @DeclareRoles", securityConstraint.isAccessPrecluded());
+        assertEquals("The roles should contain the roles declared with @DeclareRoles", STATICANNOTATION_ROLES, securityConstraint.getRoles());
     }
 
     /**
@@ -1361,6 +1478,90 @@ public class SecurityServletConfiguratorHelperTest {
             }
         });
         return formLoginConfigMock;
+    }
+
+    /**
+     * Expects the run-as processing of the servlet in the web fragment created by {@link #createCommonExpectationsForWebFragmentMock(List)}.
+     */
+    private void expectWebFragmentRunAsProcessing() {
+        mockery.checking(new Expectations() {
+            {
+                one(configurator).getConfigItemMap(SecurityServletConfiguratorHelper.RUN_AS_KEY);
+                will(returnValue(emptyRunAsConfigMap));
+                one(configurator).createConfigItem(WEBFRAGMENT_RUNAS_ROLE);
+            }
+        });
+    }
+
+    /**
+     * Creates a web.xml mock with the given security constraints and security roles, no login-config and no servlets.
+     */
+    private WebApp createWebAppMockWithConstraints(final List<com.ibm.ws.javaee.dd.web.common.SecurityConstraint> archiveSecurityConstraints,
+                                                   final List<SecurityRole> securityRoles) {
+        final WebApp webArchiveMock = mockery.mock(WebApp.class);
+        mockery.checking(new Expectations() {
+            {
+                allowing(webArchiveMock).getSecurityConstraints();
+                will(returnValue(archiveSecurityConstraints));
+                allowing(webArchiveMock).getLoginConfig();
+                will(returnValue(null));
+                allowing(webArchiveMock).getSecurityRoles();
+                will(returnValue(securityRoles));
+                allowing(webArchiveMock).getServlets();
+                will(returnValue(new ArrayList<Servlet>()));
+                allowing(webArchiveMock).getServletMappings();
+                will(returnValue(new ArrayList<ServletMapping>()));
+                allowing(webArchiveMock).getEnvEntries();
+                will(returnValue(new ArrayList<EnvEntry>()));
+                allowing(webArchiveMock).isSetDenyUncoveredHttpMethods();
+            }
+        });
+        return webArchiveMock;
+    }
+
+    /**
+     * Creates a security-constraint mock with a single web-resource-collection.
+     *
+     * @param mockName unique prefix for the names of the mocks
+     * @param webResourceName the web-resource-name
+     * @param authRoles the role names of the auth-constraint, or null when there is no auth-constraint
+     * @param transportGuarantee one of the UserDataConstraint.TRANSPORT_GUARANTEE_* values
+     */
+    private com.ibm.ws.javaee.dd.web.common.SecurityConstraint createArchiveSecurityConstraint(String mockName, final String webResourceName, final List<String> authRoles,
+                                                                                               final int transportGuarantee) {
+        final com.ibm.ws.javaee.dd.web.common.WebResourceCollection webResourceCollection = mockery.mock(com.ibm.ws.javaee.dd.web.common.WebResourceCollection.class,
+                                                                                                         mockName + "WebResourceCollection");
+        final AuthConstraint authConstraint = (authRoles == null) ? null : mockery.mock(AuthConstraint.class, mockName + "AuthConstraint");
+        final UserDataConstraint userDataConstraint = mockery.mock(UserDataConstraint.class, mockName + "UserDataConstraint");
+        final com.ibm.ws.javaee.dd.web.common.SecurityConstraint archiveSecurityConstraintMock = mockery.mock(com.ibm.ws.javaee.dd.web.common.SecurityConstraint.class,
+                                                                                                              mockName);
+        mockery.checking(new Expectations() {
+            {
+                allowing(webResourceCollection).getURLPatterns();
+                will(returnValue(urlPatterns));
+                allowing(webResourceCollection).getHTTPMethods();
+                will(returnValue(httpMethods));
+                allowing(webResourceCollection).getHTTPMethodOmissions();
+                will(returnValue(Collections.EMPTY_LIST));
+                allowing(webResourceCollection).getWebResourceName();
+                will(returnValue(webResourceName));
+
+                if (authConstraint != null) {
+                    allowing(authConstraint).getRoleNames();
+                    will(returnValue(authRoles));
+                }
+                allowing(userDataConstraint).getTransportGuarantee();
+                will(returnValue(transportGuarantee));
+
+                allowing(archiveSecurityConstraintMock).getWebResourceCollections();
+                will(returnValue(Collections.singletonList(webResourceCollection)));
+                allowing(archiveSecurityConstraintMock).getAuthConstraint();
+                will(returnValue(authConstraint));
+                allowing(archiveSecurityConstraintMock).getUserDataConstraint();
+                will(returnValue(userDataConstraint));
+            }
+        });
+        return archiveSecurityConstraintMock;
     }
 
     private WebApp createWebAppMockPrecluded() {

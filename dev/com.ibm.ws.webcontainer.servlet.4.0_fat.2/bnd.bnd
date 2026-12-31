@@ -22,7 +22,12 @@ src: \
     test-applications/WebFragment.jar/src,\
     test-applications/WebFragmentDefinitionWebXmlMapping.war/src,\
     test-applications/WebSphereServletEvent.war/src,\
-    test-applications/WebSphereSpiHttpRequestURL.war/src
+    test-applications/WebSphereSpiHttpRequestURL.war/src,\
+    test-applications/AllRolesNoSecurityRole.war/src,\
+    test-applications/AllRolesWithSecurityRole.war/src,\
+    test-applications/SecConstraintFragment.jar/src,\
+    test-applications/SecConstraintCollisionSame.war/src,\
+    test-applications/SecConstraintCollisionCopy.war/src
 
 fat.project: true
 
