@@ -101,4 +101,23 @@ public class SAMLContentSecurityPolicyTests extends SAMLConfigCommonTests {
                 helpers.setDefaultGoodSAMLIDPInitiatedExpectations(updatedTestSettings));
     }
 
+    /**
+     * Config attribute: contentSecurityPolicy
+     * Unsolicited SP-initiated flow completes successfully when contentSecurityPolicy
+     * uses the %NONCE% placeholder. Confirms that Unsolicited redirects pass the
+     * CSP header to ForwardRequestInfo.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testCspHeader_withNonce_unsolicitedFlowCompletesSuccessfully() throws Exception {
+
+        testSAMLServer.reconfigServer("server_csp_withNonce.xml", _testName, null, SAMLConstants.JUNIT_REPORTING);
+
+        SAMLTestSettings updatedTestSettings = testSettings.copyTestSettings();
+
+        unsolicited_SP_initiated_SAML(_testName, updatedTestSettings, SAMLConstants.UNSOLICITED_SP_INITIATED_FLOW,
+                helpers.setDefaultGoodSAMLSolicitedSPInitiatedExpectations(updatedTestSettings));
+    }
+
 }
