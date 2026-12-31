@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2011 IBM Corporation and others.
+ * Copyright (c) 2011, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -13,6 +13,7 @@
 package com.ibm.ws.webcontainer.security.metadata;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -192,6 +193,49 @@ public class MatchResponseTest {
             boolean actualAccessPrecluded = mergedResponse.isAccessPrecluded();
 
             assertTrue("Access must be precluded", actualAccessPrecluded);
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void testMerge_RoleRestrictedWithAccessPrecluded() {
+        final String methodName = "testMerge_RoleRestrictedWithAccessPrecluded";
+        try {
+            MatchResponse precludedResponse = new MatchResponse(new ArrayList<String>(), false, true);
+
+            MatchResponse mergedResponse = matchResponse.merge(precludedResponse);
+
+            assertTrue("Access must be precluded when the other response is precluded", mergedResponse.isAccessPrecluded());
+            assertTrue("Roles must be empty when access is precluded", mergedResponse.getRoles().isEmpty());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void testMerge_ConstraintPrecludedByAuthConstraintWithNoRoles() {
+        final String methodName = "testMerge_ConstraintPrecludedByAuthConstraintWithNoRoles";
+        try {
+            List<String> noRoles = new ArrayList<String>();
+            SecurityConstraint precludedConstraint = new SecurityConstraint(null, noRoles, false, false, false, false, true);
+            SecurityConstraint roleRestrictedConstraint = new SecurityConstraint(null, testRoles, false, false, false, false, true);
+            CollectionMatch collectionMatch = new CollectionMatch("/*", MatchType.EXACT_MATCH);
+            MatchResponse precludedResponse = new MatchResponse(precludedConstraint.getRoles(), precludedConstraint.isSSLRequired(),
+                                                                precludedConstraint.isAccessPrecluded(), collectionMatch);
+            MatchResponse roleRestrictedResponse = new MatchResponse(roleRestrictedConstraint.getRoles(), roleRestrictedConstraint.isSSLRequired(),
+                                                                     roleRestrictedConstraint.isAccessPrecluded(), collectionMatch);
+
+            assertTrue("The constraint with an auth-constraint and no roles must be precluded", precludedResponse.isAccessPrecluded());
+            assertFalse("The role restricted constraint must not be precluded", roleRestrictedResponse.isAccessPrecluded());
+
+            MatchResponse mergedResponse = roleRestrictedResponse.merge(precludedResponse);
+            assertTrue("Access must be precluded when merging with a precluded constraint", mergedResponse.isAccessPrecluded());
+            assertTrue("Roles must be empty when access is precluded", mergedResponse.getRoles().isEmpty());
+
+            mergedResponse = precludedResponse.merge(roleRestrictedResponse);
+            assertTrue("Access must be precluded regardless of the merge order", mergedResponse.isAccessPrecluded());
+            assertTrue("Roles must be empty when access is precluded", mergedResponse.getRoles().isEmpty());
         } catch (Throwable t) {
             outputMgr.failWithThrowable(methodName, t);
         }

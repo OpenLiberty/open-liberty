@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2012 IBM Corporation and others.
+ * Copyright (c) 2012, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -28,7 +28,6 @@ import com.ibm.ws.container.service.annotations.FragmentAnnotations;
 import com.ibm.ws.container.service.annotations.WebAnnotations;
 import com.ibm.ws.container.service.config.ServletConfigurator;
 import com.ibm.ws.container.service.config.ServletConfigurator.ConfigItem;
-import com.ibm.ws.container.service.config.ServletConfigurator.ConfigSource;
 import com.ibm.ws.container.service.config.ServletConfiguratorHelper;
 import com.ibm.ws.container.service.config.WebFragmentInfo;
 import com.ibm.ws.javaee.dd.common.EnvEntry;
@@ -529,7 +528,8 @@ public class SecurityServletConfiguratorHelper implements ServletConfiguratorHel
         boolean accessPrecluded = isAccessPrecluded(archiveConstraint);
         boolean fromHttpConstraint = false;
         boolean accessUncovered = false;
-        return new SecurityConstraint(webResourceCollections, roles, sslRequired, accessPrecluded, fromHttpConstraint, accessUncovered);
+        boolean hasAuthConstraint = archiveConstraint.getAuthConstraint() != null;
+        return new SecurityConstraint(webResourceCollections, roles, sslRequired, accessPrecluded, fromHttpConstraint, accessUncovered, hasAuthConstraint);
     }
 
     /**
@@ -564,21 +564,9 @@ public class SecurityServletConfiguratorHelper implements ServletConfiguratorHel
         List<String> roles = new ArrayList<String>();
         AuthConstraint authConstraint = archiveConstraint.getAuthConstraint();
         if (authConstraint != null) {
-            Map<String, ConfigItem<List<String>>> authConstraintMap = configurator.getConfigItemMap(AUTH_CONSTRAINT_KEY);
-            String webResourceName = archiveConstraint.getWebResourceCollections().get(0).getWebResourceName();
-            ConfigItem<List<String>> existingAuthConstraint = authConstraintMap.get(webResourceName);
             roles = authConstraint.getRoleNames();
             if (roles.contains(ALL_ROLES_MARKER)) {
                 roles = allRoles;
-            }
-            if (existingAuthConstraint == null) {
-                authConstraintMap.put(webResourceName, this.configurator.createConfigItem(roles));
-            } else {
-                this.configurator.validateDuplicateConfiguration(SECURITY_CONSTRAINT_KEY, AUTH_CONSTRAINT_KEY, roles, existingAuthConstraint);
-                //ignore auth-constraint specified in web-fragments, since it's already specified in web.xml
-                if (ConfigSource.WEB_FRAGMENT == this.configurator.getConfigSource() && ConfigSource.WEB_XML == existingAuthConstraint.getSource()) {
-                    return new ArrayList<String>();
-                }
             }
         }
         return roles;
@@ -599,23 +587,9 @@ public class SecurityServletConfiguratorHelper implements ServletConfiguratorHel
         UserDataConstraint dataConstraint = archiveConstraint.getUserDataConstraint();
         if (dataConstraint != null) {
             int transportGuarantee = dataConstraint.getTransportGuarantee();
-            String webResourceName = archiveConstraint.getWebResourceCollections().get(0).getWebResourceName();
-            Map<String, ConfigItem<String>> userDataConstraintMap = configurator.getConfigItemMap(USER_DATA_CONSTRAINT_KEY);
-            ConfigItem<String> existingUserDataConstraint = userDataConstraintMap.get(webResourceName);
-            if (existingUserDataConstraint == null) {
-                userDataConstraintMap.put(webResourceName, this.configurator.createConfigItem(String.valueOf(transportGuarantee)));
-                if (transportGuarantee != UserDataConstraint.TRANSPORT_GUARANTEE_NONE) {
-                    sslRequired = true;
-                }
-            } else {
-                this.configurator.validateDuplicateConfiguration(SECURITY_CONSTRAINT_KEY, USER_DATA_CONSTRAINT_KEY, String.valueOf(transportGuarantee),
-                                                                 existingUserDataConstraint);
-                //ignore user-data-constraint specified in web-fragments, since it's already specified in web.xml
-                if (ConfigSource.WEB_FRAGMENT == this.configurator.getConfigSource() && ConfigSource.WEB_XML == existingUserDataConstraint.getSource()) {
-                    return false;
-                }
+            if (transportGuarantee != UserDataConstraint.TRANSPORT_GUARANTEE_NONE) {
+                sslRequired = true;
             }
-
         }
         return sslRequired;
     }

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app
+    version="4.0"
+    xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd">
+
+  <display-name>AllRolesNoSecurityRole</display-name>
+
+  <servlet>
+    <servlet-name>AllRolesNoRoleServlet</servlet-name>
+    <servlet-class>com.ibm.ws.fat.wc.secmerge.AllRolesNoRoleServlet</servlet-class>
+  </servlet>
+
+  <servlet-mapping>
+    <servlet-name>AllRolesNoRoleServlet</servlet-name>
+    <url-pattern>/AllRolesNoRole</url-pattern>
+  </servlet-mapping>
+
+  <!-- auth-constraint role-name "*" but no <security-role> is declared in this application.
+       "*" refers to all declared roles, which is the empty set, so access is precluded (403). -->
+  <security-constraint>
+    <web-resource-collection>
+      <web-resource-name>AllRolesNoRole</web-resource-name>
+      <url-pattern>/AllRolesNoRole</url-pattern>
+    </web-resource-collection>
+    <auth-constraint>
+      <role-name>*</role-name>
+    </auth-constraint>
+  </security-constraint>
+
+  <login-config>
+    <auth-method>BASIC</auth-method>
+    <realm-name>TestRealm</realm-name>
+  </login-config>
+</web-app>

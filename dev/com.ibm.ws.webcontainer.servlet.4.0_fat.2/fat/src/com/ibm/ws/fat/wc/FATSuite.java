@@ -25,6 +25,7 @@ import com.ibm.ws.fat.wc.tests.WCSameSiteCookieAttributeSecurityTest;
 import com.ibm.ws.fat.wc.tests.WCSameSiteCookieAttributeTests;
 import com.ibm.ws.fat.wc.tests.WCSameSiteIncompatibleClientsTests;
 import com.ibm.ws.fat.wc.tests.WebAndWebFragmentServletMappingTests;
+import com.ibm.ws.fat.wc.tests.WebSecurityConstraintMergeTest;
 import com.ibm.ws.fat.wc.tests.WebSphereServletEventListenerTest;
 import com.ibm.ws.fat.wc.tests.WebSphereSpiHttpRequestURLTest;
 
@@ -58,6 +59,7 @@ import componenttest.rules.repeater.RepeatTests;
                 WCPartitionedCookieAttributeSecurityTest.class,
                 WCSameSiteIncompatibleClientsTests.class,
                 WebAndWebFragmentServletMappingTests.class,
+                WebSecurityConstraintMergeTest.class,
                 WebSphereServletEventListenerTest.class,
                 WebSphereSpiHttpRequestURLTest.class
 })

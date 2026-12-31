@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2011 IBM Corporation and others.
+ * Copyright (c) 2011, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -44,10 +44,11 @@ public class SecurityConstraint {
     private final boolean accessPrecluded;
     private final boolean fromHttpConstraint;
     private final boolean accessUncovered;
+    private final boolean hasAuthConstraint;
 
     /**
      * Constructs a SecurityContraint object. List parameters are guaranteed to contain values or be empty lists.
-     * 
+     *
      * @param webResourceCollections The list of WebResourceCollection objects. Cannot be <code>null</code>.
      * @param roles The list of roles. Cannot be <code>null</code>.
      * @param sslRequired The flag that indicates if SSL is required.
@@ -55,6 +56,20 @@ public class SecurityConstraint {
      */
     public SecurityConstraint(List<WebResourceCollection> webResourceCollections, List<String> roles, boolean sslRequired, boolean accessPrecluded, boolean fromHttpConstraint,
                               boolean accessUncovered) {
+        this(webResourceCollections, roles, sslRequired, accessPrecluded, fromHttpConstraint, accessUncovered, false);
+    }
+
+    /**
+     * Constructs a SecurityContraint object. List parameters are guaranteed to contain values or be empty lists.
+     *
+     * @param webResourceCollections The list of WebResourceCollection objects. Cannot be <code>null</code>.
+     * @param roles The list of roles. Cannot be <code>null</code>.
+     * @param sslRequired The flag that indicates if SSL is required.
+     * @param accessPrecluded The flag that indicates if access is precluded.
+     * @param hasAuthConstraint The flag that indicates if an auth-constraint element is present.
+     */
+    public SecurityConstraint(List<WebResourceCollection> webResourceCollections, List<String> roles, boolean sslRequired, boolean accessPrecluded, boolean fromHttpConstraint,
+                              boolean accessUncovered, boolean hasAuthConstraint) {
         if (accessPrecluded == true && roles != null && roles.size() > 0) {
             throw new IllegalArgumentException("The roles must be empty when access is precluded.");
         }
@@ -64,6 +79,7 @@ public class SecurityConstraint {
         this.accessPrecluded = accessPrecluded;
         this.fromHttpConstraint = fromHttpConstraint;
         this.accessUncovered = accessUncovered;
+        this.hasAuthConstraint = hasAuthConstraint;
     }
 
     public List<WebResourceCollection> getWebResourceCollections() {
@@ -79,7 +95,7 @@ public class SecurityConstraint {
     }
 
     public boolean isAccessPrecluded() {
-        return accessPrecluded;
+        return accessPrecluded || (hasAuthConstraint && (roles == null || roles.isEmpty()));
     }
 
     public boolean isFromHttpConstraint() {

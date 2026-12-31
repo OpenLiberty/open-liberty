@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2011 IBM Corporation and others.
+ * Copyright (c) 2011, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -14,6 +14,7 @@ package com.ibm.ws.webcontainer.security.metadata;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +81,44 @@ public class SecurityConstraintTest {
         final String methodName = "isAccessPrecluded";
         try {
             assertFalse("The access precluded must be the same as the one used in the constructor.", securityConstraint.isAccessPrecluded());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void isAccessPrecluded_hasAuthConstraintAndEmptyRoles() {
+        final String methodName = "isAccessPrecluded_hasAuthConstraintAndEmptyRoles";
+        try {
+            SecurityConstraint constraint = new SecurityConstraint(null, new ArrayList<String>(), false, false, false, false, true);
+            assertTrue("Access must be precluded when there is an auth-constraint and no roles.", constraint.isAccessPrecluded());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void isAccessPrecluded_hasAuthConstraintAndRolesPopulatedDynamically() {
+        final String methodName = "isAccessPrecluded_hasAuthConstraintAndRolesPopulatedDynamically";
+        try {
+            List<String> roles = new ArrayList<String>();
+            SecurityConstraint constraint = new SecurityConstraint(null, roles, false, false, false, false, true);
+            assertTrue("Access must be precluded while the roles are empty.", constraint.isAccessPrecluded());
+
+            roles.add("tester");
+            assertFalse("Access must not be precluded once the roles list is populated.", constraint.isAccessPrecluded());
+            assertEquals("The roles must reflect the dynamically populated list.", roles, constraint.getRoles());
+        } catch (Throwable t) {
+            outputMgr.failWithThrowable(methodName, t);
+        }
+    }
+
+    @Test
+    public void isAccessPrecluded_noAuthConstraintAndEmptyRoles() {
+        final String methodName = "isAccessPrecluded_noAuthConstraintAndEmptyRoles";
+        try {
+            SecurityConstraint constraint = new SecurityConstraint(null, new ArrayList<String>(), false, false, false, false, false);
+            assertFalse("Access must not be precluded when there is no auth-constraint.", constraint.isAccessPrecluded());
         } catch (Throwable t) {
             outputMgr.failWithThrowable(methodName, t);
         }
