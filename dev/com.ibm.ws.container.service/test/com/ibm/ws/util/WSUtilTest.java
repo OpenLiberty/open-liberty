@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2011, 2021 IBM Corporation and others.
+ * Copyright (c) 2011, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
  * which accompanies this distribution, and is available at
@@ -12,7 +12,9 @@
  *******************************************************************************/
 package com.ibm.ws.util;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -197,6 +199,53 @@ public class WSUtilTest {
         if ( failures != null ) {
             fail("Resolution failures [ " + failures + " ]");
         }
+    }
+
+    /**
+     * Test resolveAndTruncateURI with decoded paths, dot segments, and semicolons.
+     */
+    @Test
+    public void testResolveAndTruncateURI() {
+        assertNull(WSUtil.resolveAndTruncateURI(null));
+        assertEquals("/", WSUtil.resolveAndTruncateURI(""));
+        assertEquals("/", WSUtil.resolveAndTruncateURI("/"));
+        assertEquals("/", WSUtil.resolveAndTruncateURI("/a/b/../.."));
+        assertEquals("/a", WSUtil.resolveAndTruncateURI("/a/b/.."));
+        assertEquals("/a/b", WSUtil.resolveAndTruncateURI("/a/b/."));
+        assertEquals("/", WSUtil.resolveAndTruncateURI("."));
+        assertEquals("/?x", WSUtil.resolveAndTruncateURI("/a/b/../../?x"));
+        assertEquals("/c/d", WSUtil.resolveAndTruncateURI("/a/b/../../?/../c/d"));
+        assertEquals("/c/d", WSUtil.resolveAndTruncateURI("/a/b\\..\\..\\?\\..\\c\\d"));
+        assertEquals("/a/b", WSUtil.resolveAndTruncateURI("/a/b;p=1"));
+        assertEquals("/a", WSUtil.resolveAndTruncateURI("/a;p=1/b/c"));
+        assertEquals("/a", WSUtil.resolveAndTruncateURI("/a;p=1/b?x=1"));
+        assertEquals("servletPath", WSUtil.resolveAndTruncateURI("servletPath"));
+        assertEquals("servletPath", WSUtil.resolveAndTruncateURI("servletPath;x"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testResolveAndTruncateURI_trailingDotDotEscapesRoot() {
+        WSUtil.resolveAndTruncateURI("/a/../..");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testResolveAndTruncateURI_dotDotAfterQuestionMarkEscapesRoot() {
+        WSUtil.resolveAndTruncateURI("/a/b/../../?/../../c");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testResolveAndTruncateURI_dotDotAfterSemicolonEscapesRoot() {
+        WSUtil.resolveAndTruncateURI("/a;p=1?/../..");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testResolveAndTruncateURI_singleDotDotEscapesRoot() {
+        WSUtil.resolveAndTruncateURI("..");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testResolveAndTruncateURI_trailingDotDotAfterSemicolonEscapesRoot() {
+        WSUtil.resolveAndTruncateURI("/a;p=1/../..");
     }
     
 }

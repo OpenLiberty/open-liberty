@@ -170,63 +170,99 @@ public class WSUtil {
     }
 
     /**
-     * Resolves a URI and returns the result truncated at the first semicolon,
-     * while validating that the full original URI does not attempt to escape
-     * the root context.
+     * Resolves a decoded path string (without a query component) and returns
+     * the result truncated at the first semicolon, while validating that the
+     * full input path stays within the root context.
      *
-     * The method ensures that:
-     * - The full original URI is validated (throws exception if it escapes root)
-     * - The returned value matches what the web container will use (truncated at ';')
-     *
-     * @param uri The URI to resolve and truncate
-     * @return The resolved URI truncated at the first semicolon (if any)
-     * @throws IllegalArgumentException if the URI attempts to escape the root context
-     *
+     * @param uri The decoded path to resolve and truncate
+     * @return The resolved path truncated at the first semicolon (if any)
+     * @throws IllegalArgumentException if the path contains too many parent segments
      */
     public static String resolveAndTruncateURI(String uri) throws IllegalArgumentException {
         if ( TraceComponent.isAnyTracingEnabled() && tc.isDebugEnabled() ) {
-            Tr.debug(tc, "resolveAndTruncateURI ", uri); 
+            Tr.debug(tc, "resolveAndTruncateURI ", uri);
         }
 
-        // Handle null case
         if (uri == null) {
             return null;
         }
 
-        // Find semicolon and query string positions
+        // Input is a decoded path only, so treat all characters other than path
+        // separators and ';' as normal path text.
         int semiIndex = uri.indexOf(';');
-        int qIndex = uri.indexOf('?');
-
-        // no semicolon in URI Path Elements - just call original resolveURI()
-        if (semiIndex == -1 || (qIndex != -1 && semiIndex > qIndex)) {
-            return resolveURI(uri);
+        if (semiIndex == -1) {
+            return resolvePathURI(uri);
         }
 
-        // If the semicolon is in the last path element we can simply truncate and call the original resolveURI
-        // Check if there's a '/' or '\' after the semicolon (but before any query string)
-        int slashAfterSemi = uri.indexOf('/', semiIndex);
-        int backslashAfterSemi = uri.indexOf('\\', semiIndex);
-
-        // Check if slash/backslash appears before query string (if query string exists)
-        boolean hasPathAfterSemi = (slashAfterSemi != -1 && (qIndex == -1 || slashAfterSemi < qIndex)) ||
-                                   (backslashAfterSemi != -1 && (qIndex == -1 || backslashAfterSemi < qIndex));
+        boolean hasPathAfterSemi = uri.indexOf('/', semiIndex) != -1 ||
+                                   uri.indexOf('\\', semiIndex) != -1;
 
         if (!hasPathAfterSemi) {
-            // Semicolon is in last element - safe to just truncate and resolve once
-            // No path elements after semicolon means nothing that could escape root
-            String truncated = uri.substring(0, semiIndex);
-            return resolveURI(truncated);
+            return resolvePathURI(uri.substring(0, semiIndex));
         }
 
-        // Need to validate the full URI but return a truncated and resolved result
-        // path element parameters in the middle of the URI are not common, double resolveURI should be tolerable
+        // Validate the full path before returning the truncated, resolved form.
+        resolvePathURI(uri);
+        return resolvePathURI(uri.substring(0, semiIndex));
+    }
 
-        // Validate the full URI (may throw IllegalArgumentException)
-        // This preserves the existing exception-throwing behavior for URIs that escape root
-        resolveURI(uri);
+    /**
+     * Resolves dot segments and separators in a decoded path string without
+     * splitting on '?'.
+     */
+    private static String resolvePathURI(String uriToResolve) {
+        if (uriToResolve.indexOf('\\') != -1) {
+            uriToResolve = uriToResolve.replace('\\', '/');
+        }
 
-        // This returns what the web container will actually use
-        String truncated = uri.substring(0, semiIndex);
-        return resolveURI(truncated);
+        boolean needsResolve = uriToResolve.indexOf("//") != -1 ||
+                               uriToResolve.indexOf("/./") != -1 ||
+                               uriToResolve.indexOf("/../") != -1 ||
+                               uriToResolve.startsWith("./") ||
+                               uriToResolve.startsWith("../") ||
+                               uriToResolve.endsWith("/.") ||
+                               uriToResolve.endsWith("/..") ||
+                               uriToResolve.equals(".") ||
+                               uriToResolve.equals("..");
+
+        if (!needsResolve) {
+            return uriToResolve.isEmpty() ? "/" : uriToResolve;
+        }
+
+        StringTokenizer uriParser = new StringTokenizer(uriToResolve, "/", false);
+        ArrayList<String> uriElements = new ArrayList<String>();
+
+        while (uriParser.hasMoreTokens()) {
+            String currentElement = uriParser.nextToken();
+
+            if (currentElement.isEmpty() || currentElement.equals(".")) {
+                continue;
+            }
+
+            if (currentElement.equals("..")) {
+                if (uriElements.isEmpty()) {
+                    if ( TraceComponent.isAnyTracingEnabled() && tc.isErrorEnabled() ) {
+                        Tr.error(tc,
+                            "Non-valid URI [ " + uriToResolve + " ]:" +
+                            " The URI contains too many parent directory elements (\"..\").");
+                    }
+                    throw new IllegalArgumentException("Non-valid URI.");
+                }
+                uriElements.remove(uriElements.size() - 1);
+                continue;
+            }
+
+            uriElements.add(currentElement);
+        }
+
+        if (uriElements.isEmpty()) {
+            return "/";
+        }
+
+        StringBuilder resolvedURI = new StringBuilder();
+        for (String element : uriElements) {
+            resolvedURI.append('/').append(element);
+        }
+        return resolvedURI.toString();
     }
 }
