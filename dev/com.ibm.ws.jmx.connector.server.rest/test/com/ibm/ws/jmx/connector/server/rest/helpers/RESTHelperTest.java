@@ -76,6 +76,16 @@ public class RESTHelperTest {
         assertEquals("/home/bob/wlp/foo.xsd/", RESTHelper.repairSlashes("home/bob/wlp/foo.xsd/", new RESTRequestTestImpl("https://:password@liberty.ibm.com:9447/IBMJMXConnectorREST/file//home/bob/wlp/foo.xsd/")));
         assertEquals("/home/bob//wlp/foo.xsd//", RESTHelper.repairSlashes("home/bob/wlp/foo.xsd/", new RESTRequestTestImpl("https://:password@liberty.ibm.com:9447/IBMJMXConnectorREST/file//home/bob//wlp/foo.xsd//")));
  
+        // Tests with literal regex quoting markers and metacharacters
+        assertEquals("a/b\\E(?!)|c\\Q", RESTHelper.repairSlashes("a/b\\E(?!)|c\\Q", new RESTRequestTestImpl("https://host:9443/IBMJMXConnectorREST/mbeans/a/b\\E(?!)|c\\Q/operations/op")));
+        assertEquals("a//b\\E(?!)|c\\Q", RESTHelper.repairSlashes("a/b\\E(?!)|c\\Q", new RESTRequestTestImpl("https://host:9443/IBMJMXConnectorREST/mbeans/a//b\\E(?!)|c\\Q/operations/op")));
+        try {
+            String newName = RESTHelper.repairSlashes("a/\\E(?!)\\Qother", new RESTRequestTestImpl("https://host:9443/IBMJMXConnectorREST/mbeans/a/other"));
+            Assert.fail("unexpected name found: " + newName);
+        } catch (RESTHandlerJsonException e) {
+            // expected
+        }
+
         // Tests for fail cases.
         // There is only one case, which is where the object name can't be found in the request URI. It
         // should never happen
