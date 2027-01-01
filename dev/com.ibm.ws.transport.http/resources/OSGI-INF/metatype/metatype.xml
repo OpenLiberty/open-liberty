@@ -234,6 +234,9 @@
         <AD name="%http2.connectionWindowSize" description="%http2.connectionWindowSize.desc"
             id="connectionWindowSize" required="false" type="Integer" min="65535" max="2147483647" default="65535" />
 
+        <AD name="internal" description="%http2.maxOrdinaryH2RequestBytes.desc"
+            id="maxOrdinaryH2RequestBytes" required="false" type="Long" min="1" default="2147483647" />
+
         <AD name="%http2.limitWindowUpdateFrames" description="%http2.limitWindowUpdateFrames.desc"
             id="limitWindowUpdateFrames" required="false" type="Boolean" default="false" />
 
