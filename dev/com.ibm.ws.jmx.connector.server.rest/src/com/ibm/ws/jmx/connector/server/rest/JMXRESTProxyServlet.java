@@ -33,16 +33,64 @@ import com.ibm.wsspi.rest.handler.RESTHandlerContainer;
 public class JMXRESTProxyServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
 
+    private static final String ADMINISTRATOR_ROLE_NAME = "Administrator";
+    private static final String READER_ROLE_NAME = "Reader";
+    private static final String OPERATIONS_SEGMENT = "/operations/";
+
     private transient RESTHandlerContainer REST_HANDLER_CONTAINER = null;
 
     /** {@inheritDoc} */
     @Override
     protected void service(final HttpServletRequest request, final HttpServletResponse response) throws ServletException, IOException {
-        // Setup service - will handle 
+        if (!isAuthorized(request)) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, "Forbidden");
+            return;
+        }
+
+        // Setup service - will handle
         getAndSetRESTHandlerContainer(request);
 
         // Request reached here meaning web.xml mapped the URL to us
         handleWithDelegate(request, response);
+    }
+
+    /**
+     * Checks role requirements consistent with WEB-INF/web.xml before dispatching.
+     */
+    private boolean isAuthorized(final HttpServletRequest request) {
+        String method = request.getMethod();
+        if ("OPTIONS".equalsIgnoreCase(method)) {
+            return true;
+        }
+        if (request.isUserInRole(ADMINISTRATOR_ROLE_NAME)) {
+            return true;
+        }
+        if (request.isUserInRole(READER_ROLE_NAME)) {
+            if (APIConstants.METHOD_GET.equalsIgnoreCase(method)) {
+                return true;
+            }
+            if (APIConstants.METHOD_POST.equalsIgnoreCase(method)) {
+                String pathInfo = request.getPathInfo();
+                if (APIConstants.PATH_MBEANS.equals(pathInfo)) {
+                    return true;
+                }
+                if (isMBeanOperationPath(pathInfo)) {
+                    // MBeanOperationHandler verifies the exact ObjectName and operation.
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isMBeanOperationPath(String pathInfo) {
+        String prefix = APIConstants.PATH_MBEANS + "/";
+        if (pathInfo == null || !pathInfo.startsWith(prefix) || pathInfo.indexOf(';') != -1 || pathInfo.indexOf('\\') != -1) {
+            return false;
+        }
+        int opIndex = pathInfo.lastIndexOf(OPERATIONS_SEGMENT);
+        int opStart = opIndex + OPERATIONS_SEGMENT.length();
+        return opIndex > prefix.length() && opStart < pathInfo.length() && pathInfo.indexOf('/', opStart) == -1;
     }
 
     /**

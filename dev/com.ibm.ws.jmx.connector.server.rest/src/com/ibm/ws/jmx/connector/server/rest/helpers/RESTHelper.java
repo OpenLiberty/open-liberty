@@ -366,8 +366,15 @@ public class RESTHelper {
         }
         JSONConverter converter = JSONConverter.getConverter();
         String decodedURI = RESTHelper.URLDecoder(request.getURI(), converter);
-        String regexPattern = "/*" + "\\Q" + objectName.replaceAll("/", "\\\\E/+\\\\Q") + "\\E";
-        Pattern pattern = Pattern.compile(regexPattern);
+        String[] segments = objectName.split("/", -1);
+        StringBuilder regexBuilder = new StringBuilder("/*");
+        for (int i = 0; i < segments.length; i++) {
+            if (i > 0) {
+                regexBuilder.append("/+");
+            }
+            regexBuilder.append(Pattern.quote(segments[i]));
+        }
+        Pattern pattern = Pattern.compile(regexBuilder.toString());
         Matcher matcher = pattern.matcher(decodedURI);
         boolean matchFound = matcher.find();
         if (matchFound) {

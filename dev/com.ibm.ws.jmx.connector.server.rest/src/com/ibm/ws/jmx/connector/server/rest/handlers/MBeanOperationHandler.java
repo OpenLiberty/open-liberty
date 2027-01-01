@@ -14,8 +14,13 @@ package com.ibm.ws.jmx.connector.server.rest.handlers;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
+import javax.management.MalformedObjectNameException;
 import javax.management.ObjectName;
 
 import org.osgi.service.component.ComponentContext;
@@ -38,6 +43,7 @@ import com.ibm.ws.jmx.connector.server.rest.helpers.RESTHelper;
 import com.ibm.wsspi.rest.handler.RESTHandler;
 import com.ibm.wsspi.rest.handler.RESTRequest;
 import com.ibm.wsspi.rest.handler.RESTResponse;
+import com.ibm.wsspi.rest.handler.helper.RESTHandlerForbiddenError;
 import com.ibm.wsspi.rest.handler.helper.RESTHandlerMethodNotAllowedError;
 
 @Component(service = { RESTHandler.class },
@@ -48,7 +54,29 @@ import com.ibm.wsspi.rest.handler.helper.RESTHandlerMethodNotAllowedError;
                        RESTHandler.PROPERTY_REST_HANDLER_ROOT + "=" + APIConstants.PATH_MBEANS_OBJECTNAME_OPERATIONS_OPERATION })
 public class MBeanOperationHandler implements RESTHandler {
 
+    private static final String ADMINISTRATOR_ROLE_NAME = "Administrator";
+    private static final String READER_ROLE_NAME = "Reader";
+
+    // Operations permitted for the Reader role, matching WEB-INF/web.xml.
+    private static final Set<String> READER_OPERATIONS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
+        operationKey("WebSphere:feature=restConnector,type=FileService,name=FileService", "getMetaData"),
+        operationKey("WebSphere:name=com.ibm.websphere.config.mbeans.FeatureListMBean", "generate"),
+        operationKey("WebSphere:name=com.ibm.ws.config.serverSchemaGenerator", "generateInstallSchema")
+    )));
+
     public static final TraceComponent tc = Tr.register(MBeanOperationHandler.class);
+
+    private static String operationKey(String objectName, String operation) {
+        try {
+            return new ObjectName(objectName).getCanonicalName() + "/" + operation;
+        } catch (MalformedObjectNameException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static boolean isReaderAllowedOperation(ObjectName objectName, String operation) {
+        return READER_OPERATIONS.contains(objectName.getCanonicalName() + "/" + operation);
+    }
 
     @Activate
     protected void activate(ComponentContext context, Map<String, Object> properties) {}
@@ -68,15 +96,28 @@ public class MBeanOperationHandler implements RESTHandler {
 
     @FFDCIgnore({ ConversionException.class, IOException.class, ClassNotFoundException.class })
     private void invocation(RESTRequest request, RESTResponse response) {
+        boolean isAdmin = request.isUserInRole(ADMINISTRATOR_ROLE_NAME);
+        if (!isAdmin && !request.isUserInRole(READER_ROLE_NAME)) {
+            throw new RESTHandlerForbiddenError(Collections.singleton(ADMINISTRATOR_ROLE_NAME), "Forbidden");
+        }
+
         RESTHelper.ensureConsumesJson(request);
 
         String objectName = RESTHelper.getRequiredParam(request, APIConstants.PARAM_OBJECT_NAME);
         objectName = RESTHelper.repairSlashes(objectName, request);
         String operation = RESTHelper.getRequiredParam(request, APIConstants.PARAM_OPERATION);
-        InputStream is = RESTHelper.getInputStream(request);
 
         //Get the converter
         JSONConverter converter = JSONConverter.getConverter();
+
+        //Get the converted ObjectName
+        ObjectName objectNameObj = RESTHelper.objectNameConverter(objectName, true, converter);
+
+        if (!isAdmin && !isReaderAllowedOperation(objectNameObj, operation)) {
+            throw new RESTHandlerForbiddenError(Collections.singleton(ADMINISTRATOR_ROLE_NAME), "Forbidden");
+        }
+
+        InputStream is = RESTHelper.getInputStream(request);
 
         //Read the input
         Invocation invocation = null;
@@ -89,9 +130,6 @@ public class MBeanOperationHandler implements RESTHandler {
         } catch (ClassNotFoundException e) {
             throw ErrorHelper.createRESTHandlerJsonException(e, converter, APIConstants.STATUS_BAD_REQUEST);
         }
-
-        //Get the converted ObjectName
-        ObjectName objectNameObj = RESTHelper.objectNameConverter(objectName, true, converter);
 
         //Make the invocation
         final Object pojo = MBeanServerHelper
